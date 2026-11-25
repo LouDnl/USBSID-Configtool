@@ -45,9 +45,12 @@
    [usbsid.ui.dialogs :as dialogs]
    [usbsid.ui.sections.midi :as s-midi]
    [usbsid.ui.sections.midi-patches :as s-patches]
+   [usbsid.ui.sections.network :as s-net]
    [usbsid.window-prefs :as w-prefs]
    [usbsid.logging :refer [severe]])
   (:import
+   [javafx.scene Node]
+   [javafx.scene.control TextInputControl]
    [javafx.stage FileChooser FileChooser$ExtensionFilter]))
 
 
@@ -461,5 +464,107 @@
      #(midi-session/write-patches!
        (mapv (fn [i] (select-keys i [:kind :index :data])) items)
        (fn [r] (state/midi-ui-update! s-patches/imported-done r))))))
+
+
+;;; NETWORK section
+
+(defn- psk-field
+  "The PSK control reached from the source node of `event`, nil when absent."
+  [event]
+  (let [src (some-> ^java.util.EventObject event .getSource)]
+    (when (instance? Node src)
+      (let [n (some-> ^Node src .getScene (.lookup "#net-psk"))]
+        (when (instance? TextInputControl n) n)))))
+
+(defn- psk-text
+  "Text of the PSK control, empty string when absent."
+  [^TextInputControl field]
+  (if field (.getText field) ""))
+
+(defn- clear-psk!
+  "Clear the PSK control. Call on the FX thread."
+  [^TextInputControl field]
+  (when field (.clear field)))
+
+(defn net-fill-form!
+  "Fill the staged form from the board map in state :net. Clear errors."
+  []
+  (when-let [board (:net @state/*state)]
+    (state/net-ui-assoc! :form (s-net/board->form board) :errors {})))
+
+(defn- net-run!
+  "Run `f` (no args) in a future while :busy is set. Return nil."
+  [f]
+  (when (state/net-ui-try-busy!)
+    (future
+      (try (f)
+           (catch Throwable t
+             (state/net-ui-assoc! :msg (str "Network error: " (.getName (class t)))))
+           (finally (state/net-ui-assoc! :busy false)))))
+  nil)
+
+(defmethod handle :net-edit [{:keys [key fx/event]}]
+  (state/net-ui-update! (fn [m] (-> m
+                                    (assoc-in [:form key] event)
+                                    (update :errors dissoc key)))))
+
+(defmethod handle :net-toggle [{:keys [key fx/event]}]
+  (state/net-ui-update! assoc-in [:form key] (.isSelected ^javafx.scene.control.ToggleButton (.getSource ^java.util.EventObject event))))
+
+(defmethod handle :net-bt-toggle [{:keys [fx/event]}]
+  (let [on? (.isSelected ^javafx.scene.control.ToggleButton (.getSource ^java.util.EventObject event))]
+    (net-run! (fn [] (deref (driver/set-bt-nsd! on?))))))
+
+(defmethod handle :net-read [_]
+  (net-run!
+   (fn []
+     (if (map? (deref (driver/read-net!)))
+       (do (net-fill-form!) (state/net-ui-assoc! :msg "Network config read."))
+       (state/net-ui-assoc! :msg "Network read failed.")))))
+
+(defn net-apply-staged!
+  "Send the apply form (a PSK, when set, is inside it) to the board, then
+   refill the form. The form stays in this call only. Return nil."
+  [form]
+  (net-run!
+   (fn []
+     (let [sent (deref (driver/apply-net! form))]
+       (net-fill-form!)
+       (state/net-ui-assoc! :msg (if (true? sent) "Network settings applied." "Nothing applied, see the log."))))))
+
+(defmethod handle :net-apply [{:keys [fx/event]}]
+  (let [field (psk-field event)
+        psk   (psk-text field)
+        s     @state/*state
+        board (:net s)
+        uif   (get-in s [:net-ui :form])]
+    (cond
+      (or (nil? board) (nil? uif))
+      (state/net-ui-assoc! :msg "Press READ first.")
+
+      :else
+      (let [{:keys [errors confirm?] none? :empty?} (s-net/apply-decision board uif psk)
+            go (fn []
+                 (clear-psk! field)
+                 (net-apply-staged! (:form (s-net/staged->form uif psk))))]
+        (cond
+          (seq errors) (state/net-ui-assoc! :errors errors :msg "Fix the marked fields.")
+          none?        (state/net-ui-assoc! :errors {} :msg "No changes.")
+          confirm?     (do (state/net-ui-assoc! :errors {} :msg nil)
+                           (dialogs/confirm! "Apply network" s-net/apply-confirm-text go))
+          :else        (do (state/net-ui-assoc! :errors {} :msg nil)
+                           (go)))))))
+
+(defmethod handle :net-forget [{:keys [fx/event]}]
+  (let [field (psk-field event)]
+    (dialogs/confirm!
+     "Forget network" s-net/forget-confirm-text
+     (fn []
+       (clear-psk! field)
+       (net-run!
+        (fn []
+          (deref (driver/forget-net!))
+          (net-fill-form!)
+          (state/net-ui-assoc! :msg "Network settings forgotten.")))))))
 
 

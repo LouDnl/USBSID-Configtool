@@ -143,3 +143,26 @@
                             (fn [m] (let [m (or m {})]
                                       (if (:busy m) m (assoc m :busy true)))))]
     (not (:busy (:midi-ui old)))))
+
+
+;;; Network UI state
+
+(defn net-ui-update!
+  "Apply `f` with `args` to the :net-ui map. Return the new map. The map
+   holds the staged form, field errors, :busy and :msg. It never holds the
+   PSK."
+  [f & args]
+  (:net-ui (swap! *state update :net-ui (fn [m] (apply f (or m {}) args)))))
+
+(defn net-ui-assoc!
+  "Assoc key/value pairs into the :net-ui map. Return the new map."
+  [& kvs]
+  (apply net-ui-update! assoc kvs))
+
+(defn net-ui-try-busy!
+  "Set :busy when it is clear. Return true when this call set it."
+  []
+  (let [[old _] (swap-vals! *state update :net-ui
+                            (fn [m] (let [m (or m {})]
+                                      (if (:busy m) m (assoc m :busy true)))))]
+    (not (:busy (:net-ui old)))))

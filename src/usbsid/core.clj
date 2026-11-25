@@ -63,7 +63,9 @@
    :dirty          (:dirty s)
    :app-nonce      (:app-nonce s 0)
    :hover-popup    (:hover-popup s)
-   :midi-ui        (:midi-ui s)})
+   :midi-ui        (:midi-ui s)
+   :net            (:net s)
+   :net-ui         (:net-ui s)})
 
 (def renderer (atom nil))
 

@@ -51,6 +51,7 @@
    [usbsid.ui.sections.welcome :as s-welcome]
    [usbsid.ui.sections.fpgasid :as s-fpgasid]
    [usbsid.ui.sections.midi :as s-midi]
+   [usbsid.ui.sections.network :as s-net]
    [usbsid.window-prefs :as w-prefs])
   (:import
    [javafx.application Platform]
@@ -75,6 +76,7 @@
    {:key :leds      :label "LEDS"}
    {:key :features  :label "FEATURES"}
    {:key :midi      :label "MIDI"}
+   {:key :network   :label "NETWORK"}
    {:key :sid-tests :label "SID TESTS"}
    {:key :debug     :label "DEBUG"}])
 
@@ -227,7 +229,7 @@
                            ["c64-nav-item" "c64-nav-item-active"]
                            "c64-nav-item")})
          (into
-          nav-items
+          (s-net/visible-nav-items nav-items connection)
           (if (:dev-nonce @state/*state) ; TODO: Remove after finishing
             sid-nav-items ; TODO: Remove after finishing
             (filter ; TODO: Re-enable after removing the above
@@ -237,7 +239,7 @@
 (defn content-panel
   "Look at me, I can see you!"
   [{:keys [active-section config connected? connection hover-popup
-          midi-ui]}]
+          midi-ui net net-ui]}]
   {:fx/type      :scroll-pane
    :style-class  "c64-scroll-pane"
    :fit-to-width true
@@ -260,6 +262,10 @@
                                       :connection  connection
                                       :midi-ui     midi-ui
                                       :hover-popup hover-popup})
+     :network   (s-net/network-section {:connection  connection
+                                       :net-ui      net-ui
+                                       :net         net
+                                       :hover-popup hover-popup})
      :sid-tests (s-tests/sid-tests-section {:connected? connected?})
      :debug     (s-debug/debug-section {:connected? connected?})
      :welcome   (s-welcome/about-section {:connection connection})
@@ -372,7 +378,7 @@
 (defn root-view
   "In your face!"
   [{:keys [connection config active-section log hover-popup
-          midi-ui]
+          midi-ui net net-ui]
     :as   _state}]
   (let [connected?    (= :connected (:status connection))
         need-confirm? (get config :need-confirmation false)]
@@ -418,7 +424,9 @@
                                    :connected?     connected?
                                    :connection     connection
                                    :hover-popup    hover-popup
-                                   :midi-ui        midi-ui})]}
+                                   :midi-ui        midi-ui
+                                   :net            net
+                                   :net-ui         net-ui})]}
        :bottom
        {:fx/type  :v-box
         :spacing  0

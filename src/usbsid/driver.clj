@@ -39,6 +39,7 @@
    [clojure.string :as string]
    [usbsid.logging :as logging]
    [usbsid.state :as state]
+   [usbsid.net :as net]
    [usbsid.config-model :as model])
   (:import
    [usbsid USBSID USBSIDDevice Config$Cfg Config$CLK Cmd]))
@@ -629,6 +630,7 @@
       ; Don't care for Exceptions on disconnect, stops flow otherwise
       (try (.USBSID_exit @drv-atom) (catch Exception _ nil))
       (state/set-connection! :disconnected nil nil) ; Will also set config-loaded to nothing
+      (swap! state/*state dissoc :net :net-ui)
       (reset! drv-atom nil)
       (state/log! "Disconnected."))))
 
@@ -1006,6 +1008,113 @@
   "Restart the configured C64 MIDI app (RESTART_C64_MIDIAPP)."
   []
   (send-gated! "Restart C64 MIDI app" :c64-app restart-c64-midiapp-cmd))
+
+;; Network commands. Writes have no reply. The PSK stays inside the frame
+;; vector of one apply call: it never reaches state or the log.
+
+(defn- net-supported?
+  []
+  (model/supports? (get @state/*state :connection) :net))
+
+(defn- send-frame!
+  "Send one network frame [cmd arg...]."
+  [frame]
+  (.USBSID_sendconfigcommand
+   @drv-atom
+   (bit-and (long (first frame)) 0xff)
+   (into-array Byte (map cfg-byte (rest frame)))))
+
+(defn- do-read-net
+  "Read 0x7A, 0x70 and 0x7B, store the merged map at state :net and return
+   it. Return nil when the netcfg reply stays invalid."
+  []
+  (let [cfg (read-with-retry #(net/parse-netcfg (read-raw net/cmd-read-netcfg))
+                             some? 3 50)]
+    (if cfg
+      (let [status (net/parse-status (read-raw net/cmd-wifi-status))
+            ip     (net/parse-ip (read-raw net/cmd-wifi-read-ip))
+            m      (assoc cfg :status status :ip ip)]
+        (swap! state/*state assoc :net m)
+        (state/log! (format "Network config read: WiFi %s, NSD %s, port %d"
+                            (if (:wifi cfg) "on" "off")
+                            (if (:nsd cfg) "on" "off")
+                            (:port cfg)))
+        m)
+      (do (state/log! "Network config read: invalid response after retries")
+          nil))))
+
+(defn- net-refused
+  [label]
+  (state/log! (str label " not supported by this board"))
+  false)
+
+(defn read-net!
+  "Read the network config, WiFi status and IP into state :net (READ_NETCFG,
+   WIFI_STATUS, WIFI_READ_IP). Return a future of the map, or nil."
+  []
+  (with-driver "Read network"
+    (fn []
+      (if (net-supported?)
+        (do-read-net)
+        (net-refused "Read network")))))
+
+(defn apply-net!
+  "Apply the staged network `form` (see usbsid.net/apply-plan): send the
+   changed fields in order, WIFI_APPLY last, then re-read. Return a future
+   of true when frames were sent, false when refused or nothing changed."
+  [form]
+  (with-driver "Apply network"
+    (fn []
+      (if-not (net-supported?)
+        (net-refused "Apply network")
+        (let [errors (net/form-errors form)]
+          (if (seq errors)
+            (do (state/log! (str "Apply network refused: invalid "
+                                 (string/join ", " (map name (keys errors)))))
+                false)
+            (if-let [board (or (:net @state/*state) (do-read-net))]
+              (let [plan (net/apply-plan board form)]
+                (if (empty? plan)
+                  (do (state/log! "Apply network: no changes") false)
+                  (do
+                    (doseq [frame plan]
+                      (send-frame! frame)
+                      (state/log! (net/frame-label frame))
+                      (Thread/sleep 50))
+                    (Thread/sleep 100)
+                    (do-read-net)
+                    true)))
+              (do (state/log! "Apply network refused: network config not read")
+                  false))))))))
+
+(defn forget-net!
+  "Reset the stored network credentials and settings (WIFI_FORGET), then
+   re-read. Return a future of true when sent."
+  []
+  (with-driver "Forget network"
+    (fn []
+      (if-not (net-supported?)
+        (net-refused "Forget network")
+        (do (send-frame! net/forget-frame)
+            (state/log! (net/frame-label net/forget-frame))
+            (Thread/sleep 150)
+            (do-read-net)
+            true)))))
+
+(defn set-bt-nsd!
+  "Enable or disable Bluetooth NSD (BT_NSD_ENABLE), then re-read. The board
+   saves at once. Return a future of true when sent."
+  [enabled]
+  (with-driver "Bluetooth NSD"
+    (fn []
+      (if-not (net-supported?)
+        (net-refused "Bluetooth NSD")
+        (let [frame (net/bt-nsd-frame enabled)]
+          (send-frame! frame)
+          (state/log! (net/frame-label frame))
+          (Thread/sleep 150)
+          (do-read-net)
+          true)))))
 
 (defn reset-mcu!
   "Send reboot command to USBSID-Pico"

@@ -1,0 +1,149 @@
+;; USBSID-Pico is a RPi Pico (RP2040/RP2350) based board for interfacing one
+;; or two MOS SID chips and/or hardware SID emulators over (WEB)USB with your
+;; computer, phone or ASID supporting player.
+;;
+;; net_apply_test.clj (Configtool)
+;; This file is part of USBSID-Configtool (https://github.com/LouDnl/USBSID-Configtool)
+;; File author: LouD
+;;
+;; USBSID-Configtool
+;; Copyright (C) 2024-2026  LouD
+;;
+;; This program is free software: you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+;;
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+;;
+;; You should have received a copy of the GNU General Public License
+;; along with this program. If not, see <http://www.gnu.org/licenses/>.
+;;
+;; Additional permission under GNU GPL version 3 section 7
+;;
+;; If you modify this Program, or any covered work, by linking or combining it
+;; with Clojure or any other library licensed under the Eclipse Public License
+;; 1.0 or 2.0 (or a modified version of such a library), containing parts
+;; covered by the terms of the Eclipse Public License, the licensors of this
+;; Program grant you additional permission to convey the resulting work.
+;; Corresponding Source for a non-source form of such a combination shall
+;; include the source code for the parts of those libraries used as well as
+;; that of the covered work.
+
+(ns usbsid.net-apply-test
+  "Full network apply cycle on a fake transport: the PSK stays in its frame"
+  (:require
+   [clojure.string :as string]
+   [clojure.test :refer [deftest is testing use-fixtures]]
+   [usbsid.driver :as driver]
+   [usbsid.ini-io :as ini-io]
+   [usbsid.net :as net]
+   [usbsid.state :as state]))
+
+(def test-psk "Zq7-test-PSK-9183")
+
+(def sent (atom []))
+
+(defn- reply
+  "64 byte READ_NETCFG reply for ssid with flags."
+  [ssid flags]
+  (let [b (byte-array 64)]
+    (aset b 0 (unchecked-byte 0x7A))
+    (aset b 1 (unchecked-byte 0x7F))
+    (doseq [[i c] (map-indexed vector (.getBytes ^String ssid "UTF-8"))]
+      (aset b (+ 2 i) (unchecked-byte c)))
+    (aset b 59 (unchecked-byte (bit-and 6581 0xff)))
+    (aset b 60 (unchecked-byte (bit-shift-right 6581 8)))
+    (aset b 61 (unchecked-byte flags))
+    (aset b 62 (unchecked-byte 0x8F))
+    (aset b 63 (unchecked-byte 0xFF))
+    b))
+
+(defn- fake-read [cmd]
+  (case (long cmd)
+    0x7A (reply "home" 0x03)
+    0x70 (doto (byte-array 64) (aset 0 (byte 1)) (aset 1 (byte 0)) (aset 2 (byte 1)) (aset 3 (unchecked-byte -55)))
+    0x7B (doto (byte-array 64) (aset 0 (byte 3)) (aset 1 (byte 10)) (aset 4 (byte 7)))
+    (byte-array 64)))
+
+(defn- with-fake [f]
+  (let [saved @state/*state]
+    (reset! sent [])
+    (swap! state/*state assoc :connection
+           {:status :connected :fw-version "v0.9.1" :features 0x10})
+    (try
+      (with-redefs [driver/send-frame! (fn [frame] (swap! sent conj (vec frame)))
+                    driver/read-raw    fake-read]
+        (f))
+      (finally (reset! state/*state saved)))))
+
+(use-fixtures :each with-fake)
+
+(defn- psk-bytes [] (vec (.getBytes ^String test-psk "UTF-8")))
+
+(defn- contains-run?
+  "True when vector v holds the sub-vector run."
+  [v run]
+  (boolean (some #(= run (subvec v % (+ % (count run))))
+                 (range 0 (inc (- (count v) (count run)))))))
+
+(defn- leaks?
+  [s]
+  (string/includes? s test-psk))
+
+(defn- no-leak-everywhere []
+  (is (not (leaks? (str @state/*state))) "state")
+  (is (not (leaks? (string/join "\n" (:log @state/*state)))) "log")
+  (is (not (leaks? (ini-io/config->ini (:config @state/*state) "v0.9.1"))) "ini"))
+
+(deftest psk-only-in-psk-frame
+  (is (map? @(driver/read-net!)))
+  (let [form {:ssid "other" :psk test-psk :hostname "usbsid"
+              :wifi true :nsd true :discovery true :port 6581}]
+    (is (true? @(driver/apply-net! form)))
+    (let [frames  @sent
+          holders (filter #(contains-run? % (psk-bytes)) frames)]
+      (testing "frame order, one frame per changed field, apply last"
+        (is (= [0x71 0x72 0x73 0x7C 0x77] (mapv first frames))))
+      (testing "psk bytes only in the psk frame"
+        (is (= [(net/psk-frame test-psk)] (vec holders)))
+        (is (= 0x72 (ffirst holders))))
+      (testing "other frames hold no psk bytes"
+        (is (not-any? #(contains-run? % (psk-bytes))
+                      (remove #(= 0x72 (first %)) frames))))))
+  (testing "state, log and ini never hold the psk"
+    (no-leak-everywhere)
+    (is (string/includes? (str (:log @state/*state)) "PSK sent"))))
+
+(deftest empty-psk-sends-no-psk-frame
+  (is (map? @(driver/read-net!)))
+  (is (true? @(driver/apply-net! {:ssid "other" :psk ""})))
+  (is (not-any? #(= 0x72 (first %)) @sent)))
+
+(deftest invalid-psk-refused-without-leak
+  (is (map? @(driver/read-net!)))
+  (let [long-psk (str test-psk (apply str (repeat 62 "x")))]
+    (is (false? @(driver/apply-net! {:psk long-psk})))
+    (is (empty? @sent))
+    (is (not (string/includes? (str @state/*state) long-psk)))
+    (is (not (string/includes? (string/join "\n" (:log @state/*state)) long-psk)))))
+
+(deftest unsupported-board-sends-nothing
+  (swap! state/*state assoc :connection {:status :connected :fw-version "v0.9.1" :features 0x00})
+  (is (false? @(driver/apply-net! {:ssid "x" :psk test-psk})))
+  (is (empty? @sent))
+  (no-leak-everywhere))
+
+(deftest reads-without-reply
+  (with-redefs [driver/read-raw (fn [_] nil)]
+    (testing "a network read gives nil"
+      (is (nil? @(driver/read-net!)))
+      (is (nil? (:net @state/*state))))
+    (testing "apply without a board config sends nothing"
+      (is (false? @(driver/apply-net! {:ssid "other" :psk test-psk})))
+      (is (empty? @sent))
+      (is (string/includes? (str (:log @state/*state)) "network config not read"))))
+  (no-leak-everywhere))
