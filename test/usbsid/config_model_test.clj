@@ -128,3 +128,83 @@
     (is (some? (get model/clock-rate-by-key (:clock-rate model/initial-config)))))
   (testing "initial-config socket chiptyp is valid"
     (is (some? (get model/chip-type-by-key (get-in model/initial-config [:socket-one :chiptype]))))))
+
+(deftest fw-version-edges
+  (testing "parse-fw-triple"
+    (is (= [0 7 7]  (model/parse-fw-triple "0.7.7")))
+    (is (= [0 10 0] (model/parse-fw-triple "v0.10.0-20261108")))
+    (is (nil? (model/parse-fw-triple nil)))
+    (is (nil? (model/parse-fw-triple "garbage"))))
+  (testing "parse-fw-version keeps current values and splits 0.10.0 from 1.0.0"
+    (is (= 70 (model/parse-fw-version "0.7.0")))
+    (is (= 77 (model/parse-fw-version "0.7.7-BETA.20250101")))
+    (is (= 80 (model/parse-fw-version "0.8.0")))
+    (is (= 90 (model/parse-fw-version "0.9.0")))
+    (is (= 0  (model/parse-fw-version nil)))
+    (is (= 0  (model/parse-fw-version "garbage")))
+    (is (< (model/parse-fw-version "0.9.9")
+           (model/parse-fw-version "0.10.0")
+           (model/parse-fw-version "1.0.0")))
+    (is (not= (model/parse-fw-version "0.10.0") (model/parse-fw-version "1.0.0"))))
+  (testing "fw-newer-than? is strict, fw-at-least? is not"
+    (are [v newer atleast] (and (= newer   (model/fw-newer-than? v [0 8 0]))
+                                (= atleast (model/fw-at-least?   v [0 8 0])))
+      "0.7.7"  false false
+      "0.8.0"  false true
+      "0.9.0"  true  true
+      "0.9.1"  true  true
+      "0.10.0" true  true
+      "1.0.0"  true  true
+      "garbage" false false
+      nil      false false)))
+
+(deftest feature-bit-decode
+  (testing "every bit maps to its key, bit 1 is ignored"
+    (are [b k] (= #{k} (set (keep (fn [[kk v]] (when v kk)) (model/decode-features b))))
+      0x01 :rp2350
+      0x04 :rgbvu
+      0x08 :piouart
+      0x10 :net
+      0x20 :nsd
+      0x40 :sidstream
+      0x80 :emulator)
+    (is (every? false? (vals (model/decode-features 0x02))))
+    (is (every? true?  (vals (model/decode-features 0xFD))))
+    (is (nil? (model/decode-features nil)))))
+
+(deftest supports-capabilities
+  (let [c (fn [fw f] {:fw-version fw :features f})
+        all-bits 0xFD]
+    (testing "legacy and unknown versions support nothing"
+      (doseq [k [:features-byte :midi-state :sysex :sid-patch-dump :ccmap
+                 :c64-app :net :wifi :nsd :bt-nsd]]
+        (is (false? (model/supports? (c "0.7.7" all-bits) k)) (str k))
+        (is (false? (model/supports? (c nil all-bits) k)) (str k))
+        (is (false? (model/supports? (c "garbage" all-bits) k)) (str k))
+        (is (false? (model/supports? nil k)) (str k))))
+    (testing "0.8.0 release: midi-state, sysex, feature bits"
+      (is (true?  (model/supports? (c "0.8.0" 0) :midi-state)))
+      (is (true?  (model/supports? (c "0.8.0" nil) :sysex)))
+      (is (true?  (model/supports? (c "0.8.0" 0) :features-byte)))
+      (is (false? (model/supports? (c "0.8.0" nil) :features-byte)))
+      (is (false? (model/supports? (c "0.9.0" all-bits) :sid-patch-dump)))
+      (is (false? (model/supports? (c "0.9.0" all-bits) :ccmap)))
+      (is (false? (model/supports? (c "0.9.0" all-bits) :c64-app))))
+    (testing "newer than 0.9.0"
+      (doseq [fw ["0.9.1" "0.10.0" "1.0.0"]]
+        (is (true? (model/supports? (c fw 0) :sid-patch-dump)) fw)
+        (is (true? (model/supports? (c fw nil) :ccmap)) fw))
+      (is (true?  (model/supports? (c "0.9.1" 0x80) :c64-app)))
+      (is (false? (model/supports? (c "0.9.1" 0x7F) :c64-app)))
+      (is (false? (model/supports? (c "0.9.1" nil) :c64-app))))
+    (testing "net, wifi, nsd, bt-nsd follow their bits"
+      (is (true?  (model/supports? (c "0.8.0" 0x10) :net)))
+      (is (true?  (model/supports? (c "0.8.0" 0x10) :wifi)))
+      (is (true?  (model/supports? (c "0.8.0" 0x10) :bt-nsd)))
+      (is (false? (model/supports? (c "0.8.0" 0x10) :nsd)))
+      (is (true?  (model/supports? (c "0.8.0" 0x20) :nsd)))
+      (is (false? (model/supports? (c "0.8.0" 0x20) :wifi)))
+      (is (false? (model/supports? (c "0.8.0" 0x20) :bt-nsd)))
+      (is (false? (model/supports? (c "0.8.0" nil) :net))))
+    (testing "unknown key is unsupported"
+      (is (false? (model/supports? (c "1.0.0" all-bits) :bogus))))))

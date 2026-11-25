@@ -482,6 +482,15 @@
   (testing "GUI event dispatches to a handler"
     (require 'usbsid.events)
     (is (contains? (methods @(resolve 'usbsid.events/handle)) :reset-sid-registers))))
+
+(deftest features-read-gate
+  (testing "no read below 0.8.0, nil without touching the driver"
+    (is (nil? (#'driver/do-read-features "0.7.7")))
+    (is (nil? (#'driver/do-read-features nil)))
+    (is (nil? (#'driver/do-read-features "garbage"))))
+  (testing "features command id is US_FEATURES"
+    (is (= 0x82 driver/features-cmd))))
+
 (deftest config-change-ordering
   (require 'usbsid.events)
   (let [plan (resolve 'usbsid.events/config-change-plan)

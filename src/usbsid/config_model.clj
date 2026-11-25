@@ -55,31 +55,98 @@
     (Long/parseLong (join "" (split pcbver #"\.")))
     999))
 
-(defn parse-fw-version
-  "Firmware version string to integer"
+;;; Firmware version and capabilities
+
+(defn parse-fw-triple
+  "Firmware version string to [major minor patch], nil when unparseable.
+   Accept an optional leading v and any suffix after the patch number."
   [fwver]
-  (if (string? fwver)
-    (-> fwver
-        (clojure.string/split  #"-")
-        first
-        (clojure.string/split  #"\.")
-        (#(clojure.string/join "" %))
-        (Long/parseLong))
+  (when-let [[_ ma mi pa] (when (string? fwver)
+                            (re-find #"^\s*[vV]?(\d+)\.(\d+)(?:\.(\d+))?" fwver))]
+    [(Long/parseLong ma) (Long/parseLong mi) (if pa (Long/parseLong pa) 0)]))
+
+(defn parse-fw-version
+  "Firmware version string to a comparable integer, 0 when unparseable.
+   Versions 0.1.0 to 0.9.9 keep the digit form (0.7.0 is 70, 0.8.1 is 81).
+   Every other version maps to 100 plus major*10000 + minor*100 + patch:
+   0.10.0 (1100) stays below 1.0.0 (10100) and above 0.9.9 (99)."
+  [fwver]
+  (if-let [[ma mi pa] (parse-fw-triple fwver)]
+    (if (and (zero? ma) (<= mi 9) (<= pa 9))
+      (+ (* mi 10) pa)
+      (+ 100 (* ma 10000) (* mi 100) pa))
     0))
 
+(defn fw-newer-than?
+  "True when the firmware version is strictly newer than the [major minor
+   patch] floor. Unparseable input returns false."
+  [fwver floor]
+  (if-let [triple (parse-fw-triple fwver)]
+    (pos? (compare triple (vec floor)))
+    false))
 
-;;; Fixed things
+(defn fw-at-least?
+  "True when the firmware version is equal to or newer than the [major minor
+   patch] floor. Unparseable input returns false."
+  [fwver floor]
+  (if-let [triple (parse-fw-triple fwver)]
+    (not (neg? (compare triple (vec floor))))
+    false))
 
 (defn rx-ring-version?
   "True when the firmware version string is newer than 0.8.1 (0.8.1 excluded).
-   Parses the leading major.minor.patch (optional leading v). Unparseable
-   input returns false."
+   Unparseable input returns false."
   [fwver]
-  (if-let [[_ ma mi pa] (when (string? fwver)
-                          (re-find #"^\s*[vV]?(\d+)\.(\d+)\.(\d+)" fwver))]
-    (pos? (compare [(Long/parseLong ma) (Long/parseLong mi) (Long/parseLong pa)]
-                   [0 8 1]))
-    false))
+  (fw-newer-than? fwver [0 8 1]))
+
+(def unreleased-fw-floor
+  "Last released firmware version. Capabilities of newer firmware gate on
+   a version strictly above this triple."
+  [0 9 0])
+
+(def feature-bits
+  "US_FEATURES reply bits, from usbsid_protocol.h. Bit 1 (0x02) is the clone
+  chip commands bit, read with `usbsid.driver/clone-supported?`."
+  {:rp2350    0x01
+   :rgbvu     0x04
+   :piouart   0x08
+   :net       0x10
+   :nsd       0x20
+   :sidstream 0x40
+   :emulator  0x80})
+
+(defn decode-features
+  "Features byte to a map of feature key to boolean, nil when the input is
+   not an integer."
+  [fbyte]
+  (when (integer? fbyte)
+    (into {} (map (fn [[k m]] [k (pos? (bit-and (long fbyte) m))])) feature-bits)))
+
+(defn supports?
+  "True when the connection map supports the capability key. Read
+   :fw-version and :features from the connection. Unknown version or a
+   missing features byte means unsupported."
+  [connection cap]
+  (let [fw     (:fw-version connection)
+        feats  (decode-features (:features connection))
+        v08?   (fw-at-least? fw [0 8 0])
+        fresh? (fw-newer-than? fw unreleased-fw-floor)]
+    (boolean
+     (case cap
+       :features-byte  (and v08? (some? feats))
+       :midi-state     v08?
+       :sysex          v08?
+       :sid-patch-dump fresh?
+       :ccmap          fresh?
+       :c64-app        (and fresh? (:emulator feats))
+       :net            (and v08? (:net feats))
+       :wifi           (and v08? (:net feats))
+       :nsd            (and v08? (:nsd feats))
+       :bt-nsd         (and v08? (:net feats))
+       false))))
+
+
+;;; Fixed things
 
 (def clock-rates
   [{:key :default :label "DEFAULT (1.000 MHz)" :value 1000000 :id 0}

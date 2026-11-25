@@ -493,6 +493,22 @@
   []
   (read-version "Read FW version" (.get Config$Cfg/USBSID_VERSION) "0.0.0-ERROR"))
 
+;; US_FEATURES has no constant in the Java driver enum, use the raw command byte
+(def features-cmd 0x82)
+
+(defn- do-read-features
+  "Read the compiled firmware feature byte (US_FEATURES 0x82). Return an
+   unsigned int, or nil on timeout, short reply or firmware before 0.8.0."
+  [fw-version]
+  (when (model/fw-at-least? fw-version [0 8 0])
+    (let [raw (.USBSID_rwconfigcommand
+               @drv-atom
+               features-cmd
+               (int 64)
+               (into-array Byte [(byte 0)]))]
+      (when (and raw (pos? (alength ^bytes raw)))
+        (Byte/toUnsignedInt (aget ^bytes raw 0))))))
+
 ;;; Public driver API
 
 (defn connected? [] (USBSIDDevice/isOpen))
@@ -574,6 +590,12 @@
                             (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50))))
                 pcb (read-with-retry #(do-read-pcbversion) valid-pcb-version? 3 50)]
             (state/set-connection! :connected fw pcb)
+            (when-let [feats (try (do-read-features fw)
+                                  (catch Exception e
+                                    (state/log! (str "Read features error: " (.getMessage e)))
+                                    nil))]
+              (swap! state/*state assoc-in [:connection :features] feats)
+              (state/log! (format "Firmware features: 0x%02X" feats)))
             (state/log! (format "Connected! FW: v%s PCB: v%s"
                                 (or fw "unknown") (or pcb "unknown")))
             (when (= (current-fw-line) :legacy)
