@@ -197,8 +197,8 @@
 ; config->commands tests
 
 (deftest commands-count
-  (testing "always emits 28 SET_CONFIG commands"
-    (is (= 28 (count (driver/config->commands model/initial-config))))))
+  (testing "always emits 29 SET_CONFIG commands"
+    (is (= 29 (count (driver/config->commands model/initial-config))))))
 
 (deftest commands-clock-pal
   (let [cfg   (assoc model/initial-config :clock-rate :pal :lock-clockrate false)
@@ -344,13 +344,14 @@
 
 (deftest filter-supported-commands-rx-ring
   (let [cmds (driver/config->commands model/initial-config)]
-    (testing "command list count stays 28"
-      (is (= 28 (count cmds))))
-    (testing "old firmware drops item 0x11"
+    (testing "command list count is 29"
+      (is (= 29 (count cmds))))
+    (testing "old firmware drops items 0x11 and 0x13"
       (is (= 27 (count (driver/filter-supported-commands "0.8.1" cmds))))
       (is (not-any? #(= 0x11 (first %)) (driver/filter-supported-commands nil cmds))))
-    (testing "new firmware keeps all"
-      (is (= cmds (driver/filter-supported-commands "0.9.0-20261108" cmds))))))
+    (testing "new firmware keeps item 0x11, two-arity drops item 0x13"
+      (is (= (vec (butlast cmds))
+             (driver/filter-supported-commands "0.9.0-20261108" cmds))))))
 
 (deftest parse-rx-ring-bit
   (testing "byte 59 = rx-ring, byte 6 bit 0 = external-clock, byte 6 bits 1-2 do not set rx-ring"
@@ -512,3 +513,58 @@
   (is (false? (driver/config-read-ready? "0.0.0-ERROR")))
   (is (false? (driver/config-read-ready? "garbage"))))
 
+; MIDI emulator app (byte 49, BOARD_EMUAPP item 0x13)
+
+(deftest parse-midi-emulator-app
+  (testing "byte 49 = [:midi :emulator-app], default 0"
+    (let [buf (byte-array 64)]
+      (is (= 0 (get-in (driver/parse-config-bytes buf) [:midi :emulator-app])))
+      (aset-byte buf 49 1)
+      (is (= 1 (get-in (driver/parse-config-bytes buf) [:midi :emulator-app])))
+      (is (false? (get-in (driver/parse-config-bytes buf) [:midi :enabled])))))
+  (testing "initial-config default is Cynthcart"
+    (is (= 0 (get-in model/initial-config [:midi :emulator-app])))))
+
+(deftest commands-emulator-app
+  (testing "command index 28 is BOARD_EMUAPP [0x13 app 0]"
+    (is (= 28 (get driver/config-path->command-id [:midi :emulator-app])))
+    (is (= [0x13 0 0] (nth (driver/config->commands model/initial-config) 28)))
+    (is (= [0x13 1 0] (nth (driver/config->commands
+                            (assoc-in model/initial-config [:midi :emulator-app] 1)) 28)))
+    (is (= [0x13 1 0] (nth (driver/config->commands
+                            (driver/single-config-item {} [:midi :emulator-app] 1)) 28)))))
+
+(deftest filter-supported-commands-emulator-app
+  (let [cmds (driver/config->commands model/initial-config)
+        has? (fn [r] (boolean (some #(= 0x13 (first %)) r)))]
+    (testing "fresh firmware with emulator bit keeps item 0x13"
+      (is (has? (driver/filter-supported-commands "0.9.1" 0x80 cmds)))
+      (is (= cmds (driver/filter-supported-commands "0.9.1" 0xFF cmds))))
+    (testing "fw 0.9.0 and older drop item 0x13 (suffix after patch is ignored)"
+      (is (not (has? (driver/filter-supported-commands "0.9.0" 0x80 cmds))))
+      (is (not (has? (driver/filter-supported-commands "0.8.1" 0x80 cmds)))))
+    (testing "no emulator bit or no features byte drops item 0x13"
+      (is (not (has? (driver/filter-supported-commands "0.9.1" 0x7F cmds))))
+      (is (not (has? (driver/filter-supported-commands "0.9.1" nil cmds)))))))
+
+(deftest midi-commands-gating
+  (let [orig @usbsid.state/*state
+        run  (fn [conn f]
+               (swap! usbsid.state/*state assoc :connection conn :log [])
+               (let [r @(f)]
+                 [r (last (:log @usbsid.state/*state))]))]
+    (try
+      (testing "unsupported board refuses without touching the driver"
+        (doseq [f [driver/midi-load-state! driver/midi-save-state! driver/midi-reset-state!]]
+          (let [[r l] (run {:fw-version "0.7.0" :features 0} f)]
+            (is (false? r))
+            (is (re-find #"not supported" l))))
+        (doseq [f [driver/c64-midiapp-start! driver/c64-midiapp-stop! driver/c64-midiapp-restart!]]
+          (let [[r l] (run {:fw-version "0.9.1" :features 0x00} f)]
+            (is (false? r))
+            (is (re-find #"not supported" l)))))
+      (testing "ids of start/stop/restart follow the protocol header"
+        (is (= [0x6D 0x6E 0x6F] [driver/start-c64-midiapp-cmd
+                                 driver/stop-c64-midiapp-cmd
+                                 driver/restart-c64-midiapp-cmd])))
+      (finally (reset! usbsid.state/*state orig)))))

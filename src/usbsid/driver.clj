@@ -125,7 +125,8 @@
      :cdc                  {:enabled (pos? (g 51))}
      :webusb               {:enabled (pos? (g 52))}
      :asid                 {:enabled (pos? (g 53))}
-     :midi                 {:enabled (pos? (g 54))}
+     :midi                 {:enabled      (pos? (g 54))
+                            :emulator-app (g 49)} ; C64 MIDI app, 0 Cynthcart, 1 SID SYNTH
      ; Stuff for keyboard people
      :fmopl                {:enabled (pos? (g 55))
                             :sidno   (g 56)}
@@ -233,7 +234,8 @@
    [:mixed]                  24
    [:socket_change_detect]   25
    [:preset_auto_detect]     26
-   [:rx-ring]                27})
+   [:rx-ring]                27
+   [:midi :emulator-app]     28})
 
 (defmulti config->commands*
   "Convert a config map to a seq of [section item value] triples for SET_CONFIG.
@@ -280,7 +282,9 @@
      [0xE (if (:mixed cfg) 1 0) 0] ; 24
      [0xF (if (:socket_change_detect cfg) 1 0) 0] ; 25
      [0x10 (if (:preset_auto_detect cfg) 1 0) 0] ; 26
-     [0x11 (if (:rx-ring cfg) 1 0) 0]])) ; 27 (BOARD_RXRING item 17)
+     [0x11 (if (:rx-ring cfg) 1 0) 0] ; 27 (BOARD_RXRING item 17)
+     ; BOARD_EMUAPP item 19, RAM only, applies at emulator start
+     [0x13 (max 0 (min 1 (or (get-in cfg [:midi :emulator-app]) 0))) 0]])) ; 28
 
 (defn- legacy-socket-cmds
   "SET_CONFIG triples for one legacy-firmware socket.
@@ -331,12 +335,20 @@
   ([fw-line cfg] (config->commands* fw-line cfg)))
 
 (defn filter-supported-commands
-  "Drop SET_CONFIG triples the firmware version does not know. Item 0x11
-   (BOARD_RXRING) needs firmware newer than 0.8.1."
-  [fw-version cmds]
-  (if (model/rx-ring-version? fw-version)
-    cmds
-    (vec (remove (fn [[a]] (= a 0x11)) cmds))))
+  "Drop SET_CONFIG triples the firmware does not know. Item 0x11 (BOARD_RXRING)
+   needs firmware newer than 0.8.1. Item 0x13 (BOARD_EMUAPP) needs firmware
+   newer than the last release and the emulator feature bit. The two-arity
+   form has no features byte and drops item 0x13."
+  ([fw-version cmds]
+   (filter-supported-commands fw-version nil cmds))
+  ([fw-version features cmds]
+   (let [rx-ok?  (model/rx-ring-version? fw-version)
+         app-ok? (model/supports? {:fw-version fw-version :features features}
+                                  :c64-app)]
+     (vec (remove (fn [[a]]
+                    (or (and (= a 0x11) (not rx-ok?))
+                        (and (= a 0x13) (not app-ok?))))
+                  cmds)))))
 
 (defn- set-cfg
   "Wrapper around .USBSID_sendconfigcommand"
@@ -368,6 +380,7 @@
     (doall
      (doseq [[a b c] (filter-supported-commands
                       (get-in @state/*state [:connection :fw-version])
+                      (get-in @state/*state [:connection :features])
                       (config->commands fw-line cfg))]
        (try
          (set-cfg {:a a :b b :c c})
@@ -676,6 +689,7 @@
                    (integer? commandlocation)
                    (seq (filter-supported-commands
                          (get-in @state/*state [:connection :fw-version])
+                         (get-in @state/*state [:connection :features])
                          [[a b c]])))
           (try
             (state/log! (str "Set configuration item: " (dissoc cfgitem :singles)))
@@ -936,6 +950,62 @@
           (Thread/sleep 100)
           (disconnect!)
           (state/log! "Board rebooting. Reconnect when ready."))))))
+
+;; MIDI state and C64 MIDI app commands. The firmware sends no reply: log
+;; the send only. C64 app ids have no constant in the Java driver enum.
+(def start-c64-midiapp-cmd   0x6D)
+(def stop-c64-midiapp-cmd    0x6E)
+(def restart-c64-midiapp-cmd 0x6F)
+
+(defn- send-gated!
+  "Send command byte `cmd` with one zero argument when the connection supports
+   capability `cap`. Log the send, or the refusal. Return a future of true
+   when sent, false when refused."
+  [label cap cmd]
+  (with-driver label
+    (fn []
+      (if (model/supports? (get @state/*state :connection) cap)
+        (do
+          (.USBSID_sendconfigcommand @drv-atom (bit-and cmd 0xff)
+                                     (into-array Byte [(cfg-byte 0)]))
+          (state/log! (str label " sent"))
+          true)
+        (do
+          (state/log! (str label " not supported by this board"))
+          false)))))
+
+(defn midi-load-state!
+  "Load the MIDI state from flash into memory (LOAD_MIDI_STATE)."
+  []
+  (send-gated! "Load MIDI state" :midi-state
+               (.get Config$Cfg/LOAD_MIDI_STATE)))
+
+(defn midi-save-state!
+  "Save the MIDI state from memory to flash (SAVE_MIDI_STATE)."
+  []
+  (send-gated! "Save MIDI state" :midi-state
+               (.get Config$Cfg/SAVE_MIDI_STATE)))
+
+(defn midi-reset-state!
+  "Reset the MIDI state to defaults and erase its flash slots (RESET_MIDI_STATE)."
+  []
+  (send-gated! "Reset MIDI state" :midi-state
+               (.get Config$Cfg/RESET_MIDI_STATE)))
+
+(defn c64-midiapp-start!
+  "Start the configured C64 MIDI app (START_C64_MIDIAPP)."
+  []
+  (send-gated! "Start C64 MIDI app" :c64-app start-c64-midiapp-cmd))
+
+(defn c64-midiapp-stop!
+  "Stop the configured C64 MIDI app (STOP_C64_MIDIAPP)."
+  []
+  (send-gated! "Stop C64 MIDI app" :c64-app stop-c64-midiapp-cmd))
+
+(defn c64-midiapp-restart!
+  "Restart the configured C64 MIDI app (RESTART_C64_MIDIAPP)."
+  []
+  (send-gated! "Restart C64 MIDI app" :c64-app restart-c64-midiapp-cmd))
 
 (defn reset-mcu!
   "Send reboot command to USBSID-Pico"

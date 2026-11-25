@@ -40,6 +40,12 @@
    [usbsid.state :as state]
    [usbsid.driver :as driver]
    [usbsid.ini-io :as ini-io]
+   [usbsid.midi.patchio :as patchio]
+   [usbsid.midi.session :as midi-session]
+   [usbsid.ui.dialogs :as dialogs]
+   [usbsid.ui.sections.midi :as s-midi]
+   [usbsid.ui.sections.midi-patches :as s-patches]
+   [usbsid.window-prefs :as w-prefs]
    [usbsid.logging :refer [severe]])
   (:import
    [javafx.stage FileChooser FileChooser$ExtensionFilter]))
@@ -239,3 +245,221 @@
 (defn chiptype-changed!
   [socketkey value]
   (state/set-chiptype! (if (= socketkey :socket-one) :chipone :chiptwo) value))
+
+
+;;; MIDI section
+
+(defmethod handle :midi-load-state [_]
+  (driver/midi-load-state!))
+
+(defmethod handle :midi-save-state [_]
+  (driver/midi-save-state!))
+
+(defmethod handle :midi-reset-state [_]
+  (dialogs/confirm!
+   "Reset MIDI state"
+   "Reset the MIDI state to defaults and erase its flash slots?"
+   driver/midi-reset-state!))
+
+(defmethod handle :midi-app-start [_]
+  (driver/c64-midiapp-start!))
+
+(defmethod handle :midi-app-stop [_]
+  (driver/c64-midiapp-stop!))
+
+(defmethod handle :midi-app-restart [_]
+  (driver/c64-midiapp-restart!))
+
+(defmethod handle :midi-app-selected [{:keys [fx/event]}]
+  (when-let [app (s-midi/label->app event)]
+    (let [old (get-in @state/*state [:config :midi :emulator-app])]
+      (handle {:event/type :config-changed
+               :path       [:midi :emulator-app]
+               :value      app})
+      (when (s-midi/popup-needed? old app (w-prefs/get-pref :midi-app-popup-hide false))
+        (dialogs/info-opt-out!
+         "C64 MIDI app"
+         s-midi/app-popup-text
+         "Do not show this again"
+         #(w-prefs/set-pref! :midi-app-popup-hide true))))))
+
+
+;;; MIDI section: CC map tab
+
+(defmethod handle :midi-tab [{:keys [tab]}]
+  (midi-session/set-tab! tab))
+
+(defmethod handle :midi-ports-refresh [_]
+  (midi-session/refresh-ports!))
+
+(defmethod handle :midi-port-selected [{:keys [fx/event]}]
+  (when event
+    (midi-session/select-port! event)))
+
+(defmethod handle :ccmap-edit [{:keys [id fx/event]}]
+  (midi-session/edit! id event))
+
+(defmethod handle :ccmap-read [_]
+  (midi-session/read!))
+
+(defmethod handle :ccmap-set [{:keys [id]}]
+  (midi-session/set-row! id))
+
+(defmethod handle :ccmap-reset [{:keys [mode]}]
+  (dialogs/confirm!
+   "Reset CC map"
+   (if (= mode 0)
+     "Reset the CC map to the firmware defaults?"
+     "Clear all remappable ids of the CC map?")
+   #(midi-session/reset-map! mode)))
+
+(defn- ccmap-json-filter []
+  (FileChooser$ExtensionFilter. "CC map presets" ^"[Ljava.lang.String;" (into-array String ["*.json"])))
+
+(defmethod handle :ccmap-preset-save [_]
+  (let [fc   (doto (FileChooser.)
+               (.setTitle "Save CC map preset")
+               (.setInitialFileName "usbsid-ccmap.json")
+               (-> .getExtensionFilters (.add (ccmap-json-filter))))
+        file (.showSaveDialog fc nil)]
+    (when file
+      (midi-session/save-preset! file))))
+
+(defmethod handle :ccmap-preset-load [_]
+  (let [fc   (doto (FileChooser.)
+               (.setTitle "Load CC map preset")
+               (-> .getExtensionFilters (.add (ccmap-json-filter))))
+        file (.showOpenDialog fc nil)]
+    (when file
+      (midi-session/load-preset! file))))
+
+(defmethod handle :ccmap-preset-apply [_]
+  (dialogs/confirm!
+   "Apply CC map preset"
+   (str "The CC map is cleared first, then every id of the preset is set.\n"
+        "The preset is applied to the board RAM only.")
+   midi-session/apply-preset!))
+
+
+;;; MIDI section: PATCHES tab
+
+(defn- patch-ui [] (:midi-ui @state/*state))
+
+(defn- patch-async-text
+  "Run `f` off the FX thread. A throwable becomes the patch status line."
+  [label f]
+  (future
+    (try (f)
+         (catch Throwable t
+           (state/midi-ui-update! s-patches/with-msg
+                                  (str label " failed: " (or (.getMessage t) (str (class t)))))))))
+
+(defmethod handle :patch-kind-selected [{:keys [fx/event]}]
+  (when-let [kind (s-patches/label->kind event)]
+    (when (not= kind (s-patches/kind-of (patch-ui)))
+      (state/midi-ui-update! s-patches/with-kind kind))))
+
+(defmethod handle :patch-slot-selected [{:keys [fx/event]}]
+  (when-let [slot (s-patches/parse-index event)]
+    (state/midi-ui-update! s-patches/with-slot slot)))
+
+(defmethod handle :patch-channel-selected [{:keys [fx/event]}]
+  (when-let [ch (s-patches/parse-index event)]
+    (state/midi-ui-assoc! :patch-channel (dec ch))))
+
+(defmethod handle :patch-edit [{:keys [field fx/event]}]
+  (state/midi-ui-update! s-patches/with-edit field event))
+
+(defmethod handle :patch-read [_]
+  (let [m (patch-ui) kind (s-patches/kind-of m) slot (s-patches/slot-of m)]
+    (midi-session/read-patch!
+     kind slot #(state/midi-ui-update! s-patches/read-done kind slot %))))
+
+(defmethod handle :patch-read-all [_]
+  (let [kind (s-patches/kind-of (patch-ui))]
+    (midi-session/read-all-patches!
+     kind #(state/midi-ui-update! s-patches/read-all-done kind %))))
+
+(defmethod handle :patch-write [_]
+  (let [m (patch-ui) kind (s-patches/kind-of m) slot (s-patches/slot-of m)
+        {:keys [data errors]} (s-patches/form-result m)]
+    (if errors
+      (state/midi-ui-update! s-patches/with-errors errors "WRITE SLOT not sent: fix the marked fields.")
+      (midi-session/write-patch!
+       kind slot data #(state/midi-ui-update! s-patches/write-done kind slot %)))))
+
+(defmethod handle :patch-capture [_]
+  (let [m (patch-ui) kind (s-patches/kind-of m) slot (s-patches/slot-of m)
+        ch (s-patches/channel-of m)]
+    (midi-session/capture-patch!
+     kind ch slot #(state/midi-ui-update! s-patches/capture-done kind ch slot %))))
+
+(defn- patch-chooser
+  "A FileChooser with a title and one extension filter."
+  [title desc ext]
+  (doto (FileChooser.)
+    (.setTitle title)
+    (-> .getExtensionFilters
+        (.add (FileChooser$ExtensionFilter. desc ^"[Ljava.lang.String;" (into-array String [ext]))))))
+
+(defmethod handle :patch-save-file [_]
+  (let [m (patch-ui) kind (s-patches/kind-of m)
+        {:keys [data errors]} (s-patches/form-result m)]
+    (if errors
+      (state/midi-ui-update! s-patches/with-errors errors "SAVE FILE not written: fix the marked fields.")
+      (let [fc   (doto (patch-chooser "Save patch" "Patch files" "*.json")
+                   (.setInitialFileName (str "usbsid-" (name kind) ".json")))
+            file (.showSaveDialog fc nil)]
+        (when file
+          (patch-async-text
+           "SAVE FILE"
+           #(let [r (patchio/save-patch-json! file kind data)]
+              (state/midi-ui-update!
+               s-patches/with-msg
+               (if (:ok r)
+                 (str "Saved to " (.getName ^java.io.File file) ".")
+                 (str "SAVE FILE failed: " (s-patches/error-message r) "."))))))))))
+
+(defmethod handle :patch-load-file [_]
+  (let [file (.showOpenDialog (patch-chooser "Load patch" "Patch files" "*.json") nil)]
+    (when file
+      (patch-async-text
+       "LOAD FILE"
+       #(state/midi-ui-update! s-patches/file-loaded (.getName ^java.io.File file)
+                               (patchio/load-patch-json file))))))
+
+(defmethod handle :patch-export-syx [_]
+  (let [{:keys [items errors]} (s-patches/export-items (patch-ui))]
+    (if errors
+      (state/midi-ui-update! s-patches/with-errors errors "EXPORT SYX not written: fix the marked fields.")
+      (let [fc   (doto (patch-chooser "Export SysEx" "SysEx files" "*.syx")
+                   (.setInitialFileName "usbsid-patches.syx"))
+            file (.showSaveDialog fc nil)]
+        (when file
+          (patch-async-text
+           "EXPORT SYX"
+           #(let [r (patchio/export-syx! file items)]
+              (state/midi-ui-update!
+               s-patches/with-msg
+               (if (:ok r)
+                 (format "Exported %d slots to %s." (count items) (.getName ^java.io.File file))
+                 (str "EXPORT SYX failed: " (s-patches/error-message r) "."))))))))))
+
+(defmethod handle :patch-import-syx [_]
+  (let [file (.showOpenDialog (patch-chooser "Import SysEx" "SysEx files" "*.syx") nil)]
+    (when file
+      (patch-async-text
+       "IMPORT SYX"
+       #(state/midi-ui-update! s-patches/syx-imported (.getName ^java.io.File file)
+                               (patchio/import-syx file))))))
+
+(defmethod handle :patch-write-imported [_]
+  (when-let [items (seq (:items (:patch-import (patch-ui))))]
+    (dialogs/confirm!
+     "Write imported patches"
+     (format "Write %d imported patches to the board RAM?\nExisting slots are overwritten." (count items))
+     #(midi-session/write-patches!
+       (mapv (fn [i] (select-keys i [:kind :index :data])) items)
+       (fn [r] (state/midi-ui-update! s-patches/imported-done r))))))
+
+

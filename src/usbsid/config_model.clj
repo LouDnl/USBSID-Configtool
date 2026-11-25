@@ -351,7 +351,7 @@
    :cdc                  {:enabled true}
    :webusb               {:enabled true}
    :asid                 {:enabled true}
-   :midi                 {:enabled true}
+   :midi                 {:enabled true :emulator-app 0}
    :fmopl                {:sidno 0 :enabled false}
    :external-clock       false
    :clock-link           false

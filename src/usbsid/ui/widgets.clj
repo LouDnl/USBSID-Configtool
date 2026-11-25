@@ -34,7 +34,9 @@
 ;; that of the covered work.
 
 (ns usbsid.ui.widgets
-  "Well, widget me this, widget me that!")
+  "Well, widget me this, widget me that!"
+  (:require
+   [usbsid.ui.mouse-events :as me]))
 
 
 ;;; Here be widgets!
@@ -216,4 +218,48 @@
      :style-class "c64-label"
      :wrap-text   false
      :min-width   min-width}
+    widget]})
+
+
+;;; Descriptions and hover popups
+
+(defn c64-desc
+  "Dim, wrapping description line under a header."
+  [text]
+  {:fx/type     :label
+   :text        text
+   :wrap-text   true
+   :style-class ["c64-label-dim" "c64-text-wrap"]})
+
+(defn c64-hover
+  "Wrap a node map (button, toggle) so hovering it shows `text` in a popup.
+   `popup-key` must be unique per call site, `hover-popup` is the current
+   popup key from app state."
+  [hover-popup popup-key text node]
+  (me/popup {:hover-popup hover-popup
+             :popup-key   popup-key
+             :popup-text  text
+             :button      node}))
+
+(defn c64-hover-button
+  "A c64-button with a hover popup."
+  ([hover-popup popup-key text label on-action]
+   (c64-hover-button hover-popup popup-key text label on-action {}))
+  ([hover-popup popup-key text label on-action opts]
+   (c64-hover hover-popup popup-key text (c64-button label on-action opts))))
+
+(defn c64-form-row
+  "Label + widget row with one fixed label column, so every field of a
+   section starts at the same x."
+  [label widget]
+  {:fx/type     :h-box
+   :style-class "c64-hbox"
+   :spacing     6
+   :children
+   [{:fx/type     :label
+     :text        label
+     :style-class "c64-label"
+     :wrap-text   false
+     :min-width   260
+     :pref-width  260}
     widget]})

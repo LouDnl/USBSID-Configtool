@@ -85,13 +85,38 @@
       defaults)
     (catch Exception _ defaults)))
 
-(defn- save-window!
-  "Save window settings to ~/.config/usbsid-configtool/prefs.edn"
-  [{:keys [x y w h]}]
+(defn- read-prefs
+  "Read the raw prefs map, empty when the file is missing or unreadable."
+  []
+  (try
+    (if (.exists (prefs-file))
+      (let [m (edn/read-string (slurp (prefs-file)))]
+        (if (map? m) m {}))
+      {})
+    (catch Exception _ {})))
+
+(defn- write-prefs!
+  "Write the prefs map to the prefs file, ignore write errors."
+  [m]
   (try
     (io/make-parents (prefs-file))
-    (spit (prefs-file) (pr-str {:x x :y y :w w :h h}))
+    (spit (prefs-file) (pr-str m))
     (catch Exception _)))
+
+(defn- save-window!
+  "Save window settings to ~/.config/usbsid-configtool/prefs.edn, keep other keys"
+  [{:keys [x y w h]}]
+  (write-prefs! (merge (read-prefs) {:x x :y y :w w :h h})))
+
+(defn get-pref
+  "Read one preference value, `default` when unset."
+  [k default]
+  (get (read-prefs) k default))
+
+(defn set-pref!
+  "Persist one preference value, keep all other keys."
+  [k v]
+  (write-prefs! (assoc (read-prefs) k v)))
 
 
 ;;; Screen fit

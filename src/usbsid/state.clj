@@ -122,3 +122,24 @@
           :config-status :none
           :chipone       :unknown
           :chiptwo       :unknown}))
+
+
+;;; MIDI UI state
+
+(defn midi-ui-update!
+  "Apply `f` with `args` to the :midi-ui map. Return the new map."
+  [f & args]
+  (:midi-ui (swap! *state update :midi-ui (fn [m] (apply f (or m {}) args)))))
+
+(defn midi-ui-assoc!
+  "Assoc key/value pairs into the :midi-ui map. Return the new map."
+  [& kvs]
+  (apply midi-ui-update! assoc kvs))
+
+(defn midi-ui-try-busy!
+  "Set :busy when it is clear. Return true when this call set it."
+  []
+  (let [[old _] (swap-vals! *state update :midi-ui
+                            (fn [m] (let [m (or m {})]
+                                      (if (:busy m) m (assoc m :busy true)))))]
+    (not (:busy (:midi-ui old)))))
