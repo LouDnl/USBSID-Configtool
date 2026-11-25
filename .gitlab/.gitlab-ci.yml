@@ -22,9 +22,9 @@ variables:
   # Refresh: docker buildx imagetools inspect eclipse-temurin:25-jdk-noble
   ARM64_JAVA_IMAGE: "eclipse-temurin@sha256:9e079392e9cc3b7b126be4761cefaefd23236934f4954dbfa4a2e727d14dd505"
   # Same as the GitHub workflow
-  DRIVERVER: "1.2.1"
-  DRIVERJAR: "usbsid-usb-driver-library-java-1.2.1.jar"
-  DRIVERPOM: "usbsid-usb-driver-library-java-1.2.1.pom"
+  DRIVERVER: "1.2.3"
+  DRIVERJAR: "usbsid-usb-driver-library-java-1.2.3.jar"
+  DRIVERPOM: "usbsid-usb-driver-library-java-1.2.3.pom"
   # Clojure CLI installer, what setup-clojure runs on GitHub
   CLOJURE_INSTALLER_URL: "https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh"
   # Instance with the Intel macOS runner (no Apple Silicon runner there)
