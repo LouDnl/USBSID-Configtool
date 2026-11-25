@@ -2,6 +2,13 @@
 Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/releases) for more information on version changes
 
 #### Version: Unreleased
+* Update bundled Java driver to 1.2.3
+* Add clone chip settings views with a SID type selector and chip sync per socket, needs firmware with clone commands
+* Add PDsid and BackSID views with read only settings
+* Add ARMSID and ARM2SID filter settings, show the ARM2SID emulation mode and address map read only
+* Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
+* Add FPGASID live view: read and write the live settings per SID, show diagnostics and the stored slots read only
+* Refuse a network apply when the network config of the board is not read
 * Add USB RX ringbuffer setting
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 
