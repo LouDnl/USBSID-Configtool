@@ -36,293 +36,206 @@
 (ns usbsid.ui.sections.fpgasid
   "F51D"
   (:require
-   [clojure.string :as string]
-   [usbsid.events :as events]
-   [usbsid.sid.fpgasid
-    :refer [outputmode_p clear-config
-            read-config re-read-config]]
-   [usbsid.ui.sections.common
-    :refer [popup]]
+   [usbsid.events :as events] ; REPL block at the end
+   [usbsid.sid.fpgasid]       ; REPL block at the end
+   [usbsid.sid.fpgasid-plan :as plan]
+   [usbsid.ui.sections.clone :as s-clone]
    [usbsid.ui.widgets :as w]))
 
 
-;;; Internals
+;;; Texts
 
-(def ^:private active_socket (atom nil)) ; defaults to socket the fpgasid is in (or one if in both)
+(def read-hover
+  "Read diagnostics, the stored slots A and B and the live settings.")
 
-(def ^:private active_slot (atom nil)) ; defaults to A on tab open
+(def apply-hover
+  (str "Write the changed settings to the chip and read them back. "
+       "Live only, nothing is written to the chip flash."))
+
+(def revert-hover
+  "Drop the changes that are not applied.")
+
+(def ^:private intro-text
+  (str "Live settings revert at power-off, nothing is written to the chip "
+       "flash. Set the SID type with the SID type row above. Changed settings "
+       "carry a *."))
+
+
+;;; Read only values
+
+(defn- value-row
+  [label text]
+  (w/c64-narrow-row label (w/c64-label text {:dim true})))
+
+(defn- binary-byte [v]
+  (let [s (Integer/toBinaryString v)]
+    (str (subs "00000000" (min 8 (count s))) s)))
+
+(defn- diag-view
+  [{:keys [cpld fpga-rev pca select-pins unique-id clock-us]}]
+  [(w/c64-header "DIAGNOSTICS")
+   (value-row "Identifier" "$F51D (FPGASID)")
+   (value-row "CPLD revision" (format "$%02X" cpld))
+   (value-row "FPGA revision" (format "$%02X" fpga-rev))
+   (value-row "PCA revision" (format "$%02X" pca))
+   (value-row "Unique ID" unique-id)
+   (value-row "Clock period" (format "%.3f us" clock-us))
+   (value-row "Select pins" (format "$%02X 0b%s" select-pins (binary-byte select-pins)))])
+
+(defn- stored-sid-text
+  "Return the stored bytes of one SID as hex plus one line per setting."
+  [sid {:keys [raw values]}]
+  (apply str
+         (apply format "SID %d: %02X %02X %02X" sid raw)
+         (for [{:keys [id label]} (plan/sid-items sid)
+               :when (and (contains? values id) (not= :quick-type id))]
+           (format "\n  %s: %s" label (plan/value-label id (get values id))))))
+
+(defn- stored-view
+  [{:keys [stored index bias]}]
+  (into [(w/c64-header "STORED SLOTS")
+         (w/c64-desc (str "Read only. A jumper on the chip selects the slot "
+                          "loaded at power-up."))]
+        (for [[slot slot-name] [[:a "A"] [:b "B"]]]
+          {:fx/type     :v-box
+           :style-class "c64-vbox"
+           :spacing     4
+           :children
+           (into [(w/c64-label (format "Slot %s: index $%02X, filter bias byte $%02X"
+                                       slot-name (get index slot) (get bias slot)))]
+                 (for [sid [1 2]]
+                   (w/c64-label (stored-sid-text sid (get-in stored [slot sid]))
+                                {:dim true})))})))
+
+
+;;; Live settings
+
+(defn- item-row
+  "Return the row of one setting of SID `sid`: a label, combo or slider."
+  [{:keys [socket-key sid busy? read-values staged written]}
+   {:keys [id label kind labels ro write-only] [lo hi] :range}]
+  (let [current (get read-values id)
+        wish    (get staged id)
+        changed (and (some? wish) (not= wish current))
+        shown   (if (some? wish) wish current)
+        title   (str label (when changed " *"))
+        ev      {:event/type :fpgasid-stage :socket socket-key :sid sid :item id}]
+    (cond
+      ro
+      (value-row title (plan/value-label id current))
+
+      (= :enum kind)
+      (w/c64-narrow-row
+       title
+       (w/c64-combo (vec (map-indexed (fn [i l] {:key i :label l}) labels))
+                    shown ev :disabled busy?))
+
+      :else
+      (w/c64-narrow-row
+       title
+       {:fx/type     :h-box
+        :style-class "c64-hbox"
+        :spacing     6
+        :children
+        (cond->
+         [(w/c64-slider lo hi (or shown (get written id) 0) ev
+                        :disabled busy? :show-value (not (and write-only (nil? wish))))]
+          write-only
+          (conj (w/c64-label (cond
+                               (some? wish)           "write only"
+                               (some? (get written id)) (format "last written %d" (get written id))
+                               :else                  "write only, value unknown")
+                             {:dim true})))}))))
+
+(defn- sid-view
+  [{:keys [socket-key entry busy?]} sid]
+  (let [raw     (get-in entry [:values :raw sid])
+        digifix (get-in entry [:values :digifix sid])
+        row-ctx {:socket-key  socket-key
+                 :sid         sid
+                 :busy?       busy?
+                 :read-values (plan/decode-raw sid raw)
+                 :staged      (get-in entry [:staged sid])
+                 :written     (if digifix {:digifix digifix} {})}]
+    {:fx/type     :v-box
+     :style-class "c64-vbox"
+     :spacing     6
+     :children
+     (into [(w/c64-header (format "SID %d LIVE SETTINGS" sid))]
+           (for [it (plan/sid-items sid)
+                 :when (not= :quick-type (:id it))]
+             (item-row row-ctx it)))}))
+
+(defn- action-row
+  [{:keys [socket-key entry busy? hover-popup]}]
+  (let [raws    (get-in entry [:values :raw])
+        changes (plan/pending (:staged entry) raws)
+        ev      (fn [t] {:event/type t :socket socket-key :section :fpgasid})
+        button  (fn [k text label event off? style]
+                  (w/c64-hover-button hover-popup [:clone :fpgasid k] text label event
+                                      {:disabled (boolean off?) :style-class style}))]
+    {:fx/type     :h-box
+     :style-class "c64-hbox"
+     :spacing     6
+     :children
+     [(button :read read-hover "READ" (ev :fpgasid-read) busy? "c64-button")
+      (button :write apply-hover "APPLY LIVE" (ev :fpgasid-apply)
+              (or busy? (empty? changes)) "c64-button-primary")
+      (button :revert revert-hover "REVERT" (ev :fpgasid-revert)
+              (or busy? (empty? (:staged entry))) "c64-button")]}))
+
+(defn settings-view
+  "Return the settings node of the clone shell. `ctx` is the map of
+  `clone-section`'s `:settings-view`. Read state data only, no device I/O."
+  [{:keys [entry] :as ctx}]
+  (let [{:keys [diag raw]} (:values entry)]
+    {:fx/type     :v-box
+     :style-class "c64-vbox"
+     :spacing     8
+     :children
+     (vec
+      (concat
+       [(w/c64-desc intro-text)
+        (action-row ctx)]
+       (if-not diag
+         [(w/c64-label "Press READ to load the chip settings." {:dim true})]
+         (concat
+          (for [sid (sort (keys raw))]
+            (sid-view ctx sid))
+          (when (< (:fpga-rev diag) plan/min-sid2-rev)
+            [(w/c64-label (format "SID 2 settings need FPGA revision %d or higher."
+                                  plan/min-sid2-rev)
+                          {:dim true})])
+          [(w/c64-separator)]
+          (diag-view diag)
+          [(w/c64-separator)]
+          (stored-view diag)))))}))
 
 
 ;;; F51D
 
-(defn sid-section
-  [s n sidconfig
-   & {:keys [hover-popup]}]
-  {:fx/type     :v-box
-   :style-class "c64-vbox"
-   :spacing     12
-   :padding     {:top    8
-                 :right  8
-                 :bottom 8
-                 :left   0}
-   :children
-   (remove nil?
-           [{:fx/type     :label
-             :text        (format "Slot %s SID %d" (:slot sidconfig) (:sidno sidconfig))
-             :style-class "c64-label-dim"}
-            (if (= n 1)
-              (w/c64-narrow-row "Output mode"
-                                (popup
-                                 hover-popup
-                                 [:fpgasid s n :outputmode]
-                                 (get outputmode_p (get sidconfig :outputmode))
-                                 {:fx/type     :label
-                                  :text        (get sidconfig :outputmode)
-                                  :style-class "c64-label-dim"}))
-              (w/c64-narrow-row "" {:fx/type     :label
-                                    :text        ""
-                                    :style-class "c64-label-dim"}))
-            (if (= n 2)
-              (w/c64-narrow-row "SID 2 addresses"
-                                {:fx/type     :label
-                                 :text        (string/join ", " (remove empty? (get sidconfig :sid2addr)))
-                                 :style-class "c64-label-dim"})
-              (w/c64-narrow-row "SID 1 address"
-                                {:fx/type     :label
-                                 :text        "$d400" ; SID 1 is always $d400
-                                 :style-class "c64-label-dim"}))
-            (w/c64-narrow-row "ExtIn source"
-                              {:fx/type     :label
-                               :text        (get sidconfig :extinsource)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "Register read"
-                              {:fx/type     :label
-                               :text        (get sidconfig :readback)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "Register delay"
-                              {:fx/type     :label
-                               :text        (get sidconfig :regdelay)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "Mixed waveform"
-                              {:fx/type     :label
-                               :text        (get sidconfig :mixedwave)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "Crunchy DAC"
-                              {:fx/type     :label
-                               :text        (get sidconfig :crunchydac)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "Analog filter"
-                              {:fx/type     :label
-                               :text        (get sidconfig :filtermode)
-                               :style-class "c64-label-dim"})
-            (w/c64-narrow-row "DigiFIX value"
-                              {:fx/type     :label
-                               :text        (str (get sidconfig :digifx))
-                               :style-class "c64-label-dim"})])})
-
-(defn index-config
-  [s chipconfig
-   & {:keys [hover-popup]}]
-  (let [index (:index chipconfig)
-        idx   (if (= s "A") :idxa :idxb)
-        flt   (if (= s "A") :flta :fltb)]
-    {:fx/type     :v-box
-     :style-class "c64-vbox"
-     :spacing     12
-     :padding     {:top    8
-                   :right  8
-                   :bottom 8
-                   :left   0}
-     :children
-     [(w/c64-narrow-row (format "Index config %s" s)
-                        {:fx/type     :label
-                         :text        (format "%02X" (get chipconfig idx))
-                         :style-class "c64-label-dim"})
-      (w/c64-narrow-row (str "SID 1 " s)
-                        {:fx/type     :label
-                         :text        (apply format "%02X%02X%02X"
-                                             (if (= s "A")
-                                               (get index :1a)
-                                               (get index :1b)))
-                         :style-class "c64-label-dim"})
-      (w/c64-narrow-row (str "SID 2 " s)
-                        {:fx/type     :label
-                         :text        (apply format "%02X%02X%02X"
-                                             (if (= s "A")
-                                               (get index :2a)
-                                               (get index :2b)))
-                         :style-class "c64-label-dim"})
-
-      {:fx/type     :label
-       :text        (format "%-10s" (str "Filterbias " s))
-       :style-class "c64-label"
-       :wrap-text   false
-       :min-width   200}
-      (w/c64-narrow-row "  SID1/SID2"
-                        {:fx/type     :label
-                         :text        (format "%02X" (get chipconfig flt))
-                         :style-class "c64-label-dim"})]}))
-
-(defn section-chipconfig
-  [chipconfig
-   & {:keys [hover-popup]}]
-  (let [spinsr (get chipconfig :select_pins)
-        spinsb (Integer/toBinaryString spinsr)
-        spinsl (- 8 (.length spinsb))
-        spinsp (string/join (repeat spinsl "0"))
-        spins  (str spinsp spinsb)]
-    [{:fx/type     :v-box
-      :style-class "c64-vbox"
-      :spacing     12
-      :padding     {:top    8
-                    :right  8
-                    :bottom 8
-                    :left   0}
-      :children
-      [(w/c64-narrow-row "Identifier"
-                         {:fx/type     :label
-                          :text        (str (get chipconfig :id) " (FPGASID)")
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "CPLD Revision"
-                         {:fx/type     :label
-                          :text        (format "$%02X" (get chipconfig :cpld))
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "FPGA Revision"
-                         {:fx/type     :label
-                          :text        (format "$%02X" (get chipconfig :fpga))
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "PCA Revision"
-                         {:fx/type     :label
-                          :text        (format "$%02X" (get chipconfig :pca))
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "Unique ID"
-                         {:fx/type     :label
-                          :text        (get chipconfig :unique_id)
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "Clock frequency"
-                         {:fx/type     :label
-                          :text        (format "%.3f μs" (get chipconfig :frequency))
-                          :style-class "c64-label-dim"})
-       (w/c64-narrow-row "Select pins"
-                         {:fx/type     :label
-                          :text        (format "$%02X 0b%s" spinsr spins)
-                          :style-class "c64-label-dim"})]}
-     {:fx/type :h-box
-      :spacing 12
-      :children
-      [(index-config "A" chipconfig {:hover-popup hover-popup})
-       (index-config "B" chipconfig {:hover-popup hover-popup})]}
-
-     (w/c64-separator)
-
-     {:fx/type     :h-box
-      :style-class "c64-vbox"
-      :spacing     12
-      :padding     {:top    8
-                    :right  0
-                    :bottom 8
-                    :left   0}
-      :children
-      [(sid-section "A" 1 (:sid1 chipconfig) {:hover-popup hover-popup})
-       (sid-section "A" 2 (:sid2 chipconfig) {:hover-popup hover-popup})]}
-
-     (w/c64-separator)
-
-     {:fx/type     :h-box
-      :style-class "c64-vbox"
-      :spacing     12
-      :padding     {:top    8
-                    :right  0
-                    :bottom 8
-                    :left   0}
-      :children
-      [(sid-section "B" 1 (:sid3 chipconfig) {:hover-popup hover-popup})
-       (sid-section "B" 2 (:sid4 chipconfig) {:hover-popup hover-popup})]}
-
-     (w/c64-separator)]))
-
 (defn fpgasid-section
   "I hold the one true specials!"
-  [{:keys [config connection hover-popup]}]
-  (let [connected?   (= :connected (:status connection))
-        chipone?     (= (get connection :chipone) :fpgasid)
-        chiptwo?     (= (get connection :chiptwo) :fpgasid)
-        items        (cond-> []
-                       chipone? (conj "One")
-                       chiptwo? (conj "Two"))
-        socket       (do
-                       (when (nil? @active_socket)
-                         (reset! active_slot "A") ; also reset the active slot to default A
-                         (reset! active_socket (if chipone? 1 (if chiptwo? 2 1)))) ; Falls back to 1 (for development)
-                       (condp = @active_socket
-                         1 :socket-one
-                         2 :socket-two))
-        socketcfg    (get config socket)
-        chipaddr     (get-in socketcfg [:sid1 :addr])
-        chipconfig   (read-config connected? chipaddr)] ; ISSUE: Need better fallback?
-    {:fx/type     :v-box
-     :style-class "c64-vbox"
-     :spacing     12
-     :padding     {:top    8
-                   :right  8
-                   :bottom 8
-                   :left   8}
-     :children
-     (into
-      [(w/c64-header "FPGASID CONFIGURATION")
-       {:fx/type     :label
-        :text        "Configuration is automatically read the first time you open this tab or select another socket (when you have 2 FPGASID)"
-        :style-class ["c64-label" "c64-text-wrap"]}
-       (w/c64-separator)
-       (w/c64-header (format "FPGASID in Socket %s at address $%02x"
-                             (condp = @active_socket 1 "One" 2 "Two" "Error")
-                             (get chipconfig :read_addr)))
-       (w/c64-narrow-row "Select socket"
-                         {:fx/type          :combo-box
-                          :style-class      ["combo-box" "c64-combo-box"]
-                          :items            items
-                          :value            (condp = @active_socket 1 "One" 2 "Two" "Error")
-                          :disable          (or
-                                             (nil? @active_socket)
-                                             (<= (count items) 1))
-                          :on-value-changed (fn [v]
-                                              (reset! active_socket (condp = v "One" 1 "Two" 2 nil))
-                                              (clear-config)
-                                              (events/handle {:event/type :refresh}))})
-       (w/c64-separator)
-       {:fx/type :h-box
-        :spacing 12
-        :children
-        [(popup
-          hover-popup
-          [:fpgasid :read-configuration]
-          "(Re)Read configuration from FPGASID"
-          (w/c64-button "Read Config" (fn [_]
-                                        (re-read-config connected? chipaddr)
-                                        (events/handle {:event/type :refresh}))))
-         (popup
-          hover-popup
-          [:fpgasid :write-configuration]
-          "Write configuration to FPGASID selected slot, does not save to flash!"
-          (w/c64-button "Write Config"
-                        (fn [_]
-                          ; TODO: Finish
-                          ; Nothing much here yet :) No impl on ubsid yet
-                          #_(events/handle {:event/type :refresh}))
-                        {:style-class "c64-button-primary"
-                         :disabled true})) ; TODO: Remove disable when there's some actual action here ;)
-         (popup
-          hover-popup
-          [:fpgasid :write-slot-select]
-          "Select the slot to write the configuration to"
-          (w/c64-smol-row "Slot"
-                          {:fx/type          :combo-box
-                           :style-class      ["combo-box" "c64-combo-box"]
-                           :style            "-fx-min-width: 10px;-fx-max-width: 50px" ; width override, save creating a whole css class ;)
-                           :items            ["A" "B"]
-                           :value            @active_slot
-                           :disable          (nil? @active_slot)
-                           :on-value-changed (fn [v]
-                                               (reset! active_slot v)
-                                               (events/handle {:event/type :refresh}))}))]}]
-      (section-chipconfig chipconfig {:hover-popup hover-popup}))}))
+  [{:keys [config connection hover-popup clone-ui]}]
+  (s-clone/clone-section
+   {:chip-key      :fpgasid
+    :config        config
+    :connection    connection
+    :clone-ui      clone-ui
+    :hover-popup   hover-popup
+    :settings-view settings-view}))
+
+(comment "Fake chip for fpgasid"
+
+         (usbsid.sid.fpgasid/clear-config)
+         (usbsid.state/set-chiptype! :chiptwo :fpgasid)
+         (events/handle {:event/type :refresh})
+         @active_socket
+         (swap! usbsid.state/*state assoc-in
+                [:connection (condp = v "One" :chipone "Two" :chiptwo)]
+                :fpgasid)
+
+         (tap> usbsid.state/*state)
+
+         (tap> (usbsid.sid.fpgasid/read-config false 0x00)) ; Force read test-buffer config
+         )

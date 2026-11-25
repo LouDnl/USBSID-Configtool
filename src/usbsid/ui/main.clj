@@ -50,6 +50,11 @@
    [usbsid.ui.sections.debug :as s-debug]
    [usbsid.ui.sections.welcome :as s-welcome]
    [usbsid.ui.sections.fpgasid :as s-fpgasid]
+   [usbsid.ui.sections.armsid :as s-armsid]
+   [usbsid.ui.sections.pdsid :as s-pdsid]
+   [usbsid.ui.sections.sidemu :as s-sidemu]
+   [usbsid.ui.sections.skpico :as s-skpico]
+   [usbsid.ui.sections.backsid :as s-backsid]
    [usbsid.ui.sections.midi :as s-midi]
    [usbsid.ui.sections.network :as s-net]
    [usbsid.window-prefs :as w-prefs])
@@ -82,12 +87,12 @@
 
 (def sid-nav-items
   [{:key :fpgasid   :label "FPGASID"}
-   #_{:key :armsid    :label "ARMSID"}
-   #_{:key :arm2sid   :label "ARM2SID"}
-   #_{:key :pdsid     :label "PDSID"}
-   #_{:key :skpico    :label "SKPICO"}
-   #_{:key :backsid   :label "BACKSID"}
-   #_{:key :sidemu    :label "SIDEMU"}])
+   {:key :armsid    :label "ARMSID"}
+   {:key :arm2sid   :label "ARM2SID"}
+   {:key :pdsid     :label "PDSID"}
+   {:key :skpico    :label "SKPICO"}
+   {:key :backsid   :label "BACKSID"}
+   {:key :sidemu    :label "SIDEMU"}])
 
 (defn- logo-image
   "Well what do you think it is?"
@@ -239,7 +244,7 @@
 (defn content-panel
   "Look at me, I can see you!"
   [{:keys [active-section config connected? connection hover-popup
-          midi-ui net net-ui]}]
+          midi-ui net net-ui clone-ui]}]
   {:fx/type      :scroll-pane
    :style-class  "c64-scroll-pane"
    :fit-to-width true
@@ -271,6 +276,29 @@
      :welcome   (s-welcome/about-section {:connection connection})
      :fpgasid   (s-fpgasid/fpgasid-section {:config      config
                                             :connection  connection
+                                            :clone-ui    clone-ui
+                                            :hover-popup hover-popup})
+     (:armsid :arm2sid)
+     (s-armsid/armsid-section {:chip-key    active-section
+                               :config      config
+                               :connection  connection
+                               :clone-ui    clone-ui
+                               :hover-popup hover-popup})
+     :pdsid     (s-pdsid/pdsid-section {:config      config
+                                        :connection  connection
+                                        :clone-ui    clone-ui
+                                        :hover-popup hover-popup})
+     :sidemu    (s-sidemu/sidemu-section {:config      config
+                                          :connection  connection
+                                          :clone-ui    clone-ui
+                                          :hover-popup hover-popup})
+     :skpico    (s-skpico/skpico-section {:config      config
+                                          :connection  connection
+                                          :clone-ui    clone-ui
+                                          :hover-popup hover-popup})
+     :backsid   (s-backsid/backsid-section {:config      config
+                                            :connection  connection
+                                            :clone-ui    clone-ui
                                             :hover-popup hover-popup})
      {:fx/type     :label
       :text        "Select a section"
@@ -378,7 +406,7 @@
 (defn root-view
   "In your face!"
   [{:keys [connection config active-section log hover-popup
-          midi-ui net net-ui]
+          midi-ui net net-ui clone-ui]
     :as   _state}]
   (let [connected?    (= :connected (:status connection))
         need-confirm? (get config :need-confirmation false)]
@@ -426,7 +454,8 @@
                                    :hover-popup    hover-popup
                                    :midi-ui        midi-ui
                                    :net            net
-                                   :net-ui         net-ui})]}
+                                   :net-ui         net-ui
+                                   :clone-ui       clone-ui})]}
        :bottom
        {:fx/type  :v-box
         :spacing  0

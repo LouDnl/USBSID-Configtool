@@ -65,7 +65,8 @@
    :hover-popup    (:hover-popup s)
    :midi-ui        (:midi-ui s)
    :net            (:net s)
-   :net-ui         (:net-ui s)})
+   :net-ui         (:net-ui s)
+   :clone-ui       (:clone-ui s)})
 
 (def renderer (atom nil))
 

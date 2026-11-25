@@ -36,13 +36,22 @@
 (ns usbsid.events
   "It's a party up in here!"
   (:require
+   [clojure.string :as string]
    [usbsid.config-model :as model]
    [usbsid.state :as state]
    [usbsid.driver :as driver]
    [usbsid.ini-io :as ini-io]
    [usbsid.midi.patchio :as patchio]
    [usbsid.midi.session :as midi-session]
+   [usbsid.sid.armsid-plan :as arm-plan]
+   [usbsid.sid.backsid-plan :as bs-plan]
+   [usbsid.sid.fpgasid-plan :as fs-plan]
+   [usbsid.sid.items :as items]
+   [usbsid.sid.pdsid-plan :as pd-plan]
+   [usbsid.sid.sidemu-plan :as se-plan]
+   [usbsid.sid.skpico-plan :as sk-plan]
    [usbsid.ui.dialogs :as dialogs]
+   [usbsid.ui.sections.clone :as s-clone]
    [usbsid.ui.sections.midi :as s-midi]
    [usbsid.ui.sections.midi-patches :as s-patches]
    [usbsid.ui.sections.network :as s-net]
@@ -62,7 +71,9 @@
   (println "Unhandled event:" event))
 
 (defmethod handle :navigate [{:keys [section]}]
-  (state/set-section! section))
+  (state/set-section! section)
+  (when (s-clone/shell-chip? section)
+    (handle {:event/type :clone-open :section section})))
 
 (defmethod handle :refresh [_]
   (try
@@ -568,3 +579,594 @@
           (state/net-ui-assoc! :msg "Network settings forgotten.")))))))
 
 
+;;; CLONE CHIP sections
+
+(defn- clone-run!
+  "Run `f` (no args) in a future while the :busy flag of the :clone-ui entry
+   of `socket-key` is set. Refuse when any entry is busy. Return the future,
+   nil when refused."
+  [socket-key f]
+  (when (state/clone-ui-try-busy! socket-key)
+    (future
+      (try (f)
+           (catch Throwable t
+             (state/clone-ui-assoc! socket-key :msg (str "Clone error: " (.getName (class t)))))
+           (finally (state/clone-ui-assoc! socket-key :busy false))))))
+
+(defn- clone-ctx
+  "Return the gate input map for `chip-key` in `socket-key` from the state."
+  [chip-key socket-key]
+  (let [s @state/*state]
+    {:connection (:connection s) :config (:config s)
+     :chip-key chip-key :socket-key socket-key
+     :cs2-text (get-in s [:clone-ui socket-key :cs2-text])}))
+
+(declare arm2sid-cs2-refusal)
+
+(defn- clone-read-caps!
+  "Read the capabilities of every SID of the socket into its :clone-ui entry.
+   Call inside `clone-run!`."
+  [chip-key socket-key]
+  (let [{:keys [config]} (clone-ctx chip-key socket-key)
+        n    (get s-clone/socket-number socket-key)
+        caps (into {}
+                   (for [sid (s-clone/sids-of-socket config socket-key)]
+                     [sid (or (driver/clone-caps n sid) {:ok false :status nil})]))]
+    (state/clone-ui-assoc! socket-key
+                           :chip chip-key :caps caps
+                           :msg (if (every? :ok (vals caps)) "Capabilities read." "Capabilities not available."))
+    ;; Socket two of an ARM2SID may carry only CS2, the map of socket one tells
+    (when (= :arm2sid chip-key)
+      (state/clone-ui-assoc! socket-key :cs2-text
+                             (when (= :socket-two socket-key)
+                               (arm2sid-cs2-refusal socket-key 1))))))
+
+(declare clone-read-on-open! sidemu-custom-refusal)
+
+(defn- socket-caps
+  "Return the capabilities of SID `sid` in `socket-key` with the SID types of
+  the firmware line of the chip."
+  [state socket-key sid]
+  (let [entry (get-in state [:clone-ui socket-key])]
+    (s-clone/line-caps (get-in entry [:caps sid]) (s-clone/u64-line? entry))))
+
+(defn clone-open!
+  "Read the capabilities of socket `socket-key` for `chip-key` off the FX
+   thread unless the pre gate refuses. With `settings?` read the chip
+   settings in the same session when the gate stays open. Return the future,
+   nil when refused."
+  ([chip-key socket-key] (clone-open! chip-key socket-key false))
+  ([chip-key socket-key settings?]
+   (swap! state/*state state/prune-clone-ui)
+   (when (nil? (s-clone/pre-gate (clone-ctx chip-key socket-key)))
+     (clone-run! socket-key
+                 (fn []
+                   (clone-read-caps! chip-key socket-key)
+                   (when settings?
+                     (clone-read-on-open! chip-key socket-key)))))))
+
+(defmethod handle :clone-open [{:keys [section]}]
+  (let [s    @state/*state
+        sock (s-clone/selected-socket (:clone-ui s) (:connection s) section)]
+    (when sock
+      (state/clone-ui-update! assoc-in [:selected section] sock)
+      (clone-open! section sock true))))
+
+(defmethod handle :clone-refresh [{:keys [section socket]}]
+  (clone-open! section socket))
+
+(defmethod handle :clone-select-socket [{:keys [section] value :fx/event}]
+  (when-let [sk (first (for [[k l] s-clone/socket-label :when (= l value)] k))]
+    (state/clone-ui-update! assoc-in [:selected section] sk)
+    (clone-open! section sk true)))
+
+(defmethod handle :clone-stage-type [{:keys [socket sid] value :fx/event}]
+  (let [caps (socket-caps @state/*state socket sid)]
+    (when-let [k (s-clone/label->key (s-clone/caps->type-options caps) value)]
+      (state/clone-ui-update! assoc-in [socket :type-staged sid] {:type k :variant 0}))))
+
+(defmethod handle :clone-stage-variant [{:keys [section socket sid] value :fx/event}]
+  (let [s    @state/*state
+        caps (socket-caps s socket sid)
+        cur  (s-clone/normalize-staged section caps
+                                       (get-in s [:clone-ui socket :type-staged sid])
+                                       (get-in s [:config socket (get {1 :sid1 2 :sid2} sid) :type]))]
+    (when-let [v (and cur (s-clone/label->key
+                           (s-clone/variant-options section (:type cur) caps) value))]
+      (state/clone-ui-update! assoc-in [socket :type-staged sid] (assoc cur :variant v)))))
+
+(def ^:private chips-with-settings
+  #{:fpgasid :armsid :arm2sid :pdsid :sidemu :skpico :backsid})
+
+(defn- forget-chip-values!
+  "Drop the read and staged chip settings of `socket-key`: a type request or
+   a sync may change them in the chip."
+  [section socket-key]
+  (when (chips-with-settings section)
+    (state/clone-ui-update!
+     (fn [m] (if (get m socket-key)
+               (update m socket-key dissoc :values :staged)
+               m)))))
+
+(defmethod handle :clone-set-type [{:keys [section socket sid]}]
+  (let [s     @state/*state
+        ctx   (clone-ctx section socket)
+        caps  (socket-caps s socket sid)
+        stg   (s-clone/normalize-staged section caps
+                                        (get-in s [:clone-ui socket :type-staged sid])
+                                        (get-in s [:config socket (get {1 :sid1 2 :sid2} sid) :type]))
+        gate  (s-clone/gate-view (assoc ctx :caps (get-in s [:clone-ui socket :caps 1])))]
+    (when (and (:ok gate)
+               (s-clone/button-enabled? :apply {:gate gate :caps caps :staged stg :chip section
+                                                :busy? (state/clone-busy? (:clone-ui s))}))
+      (clone-run!
+       socket
+       (fn []
+         (if-let [refusal (or (sidemu-custom-refusal section socket sid stg)
+                              (when (= :arm2sid section) (arm2sid-cs2-refusal socket sid)))]
+           (state/clone-ui-update! assoc-in [socket :sid-msgs sid] refusal)
+           (let [type-id (:id (get model/sid-type-by-key (:type stg)))
+                 r       (deref (driver/clone-set-sidtype! (get s-clone/socket-number socket)
+                                                           sid type-id (:variant stg)))
+                 {:keys [ok text]} (s-clone/set-type-outcome r type-id)]
+             (state/clone-ui-update!
+              (fn [m]
+                (cond-> (assoc-in m [socket :sid-msgs sid] text)
+                  ok (update-in [socket :type-staged] dissoc sid))))
+             (forget-chip-values! section socket)
+             (when (and (map? r) (some? (:status r))) (deref (driver/read-config!)))
+             (swap! state/*state state/prune-clone-ui))))))))
+
+(defmethod handle :clone-sync [{:keys [section socket]}]
+  (let [s    @state/*state
+        gate (s-clone/gate-view (assoc (clone-ctx section socket)
+                                       :caps (get-in s [:clone-ui socket :caps 1])))]
+    (when (s-clone/button-enabled? :sync {:gate gate :busy? (state/clone-busy? (:clone-ui s))})
+      (dialogs/confirm!
+       "Sync chips to board"
+       (s-clone/sync-confirm-text section)
+       (fn []
+         (clone-run!
+          socket
+          (fn []
+            (let [r (deref (driver/clone-sync! (s-clone/sync-mask socket)))]
+              (state/clone-ui-assoc! socket :msg (s-clone/sync-results-text r))
+              (forget-chip-values! section socket)
+              (when (and (map? r) (some? (:status r))) (deref (driver/read-config!)))
+              (swap! state/*state state/prune-clone-ui)))))))))
+
+(defmethod handle :clone-run-plan
+  ;; Hook for chip settings: `plan-fn` takes the :clone-ui entry of the
+  ;; socket and returns a `usbsid.sid.bus` plan, nil for nothing to do.
+  ;; `on-result` (optional) takes the run result, after the message is set.
+  [{:keys [section socket sid plan-fn on-result opts]}]
+  (let [s     @state/*state
+        gate  (s-clone/gate-view (assoc (clone-ctx section socket)
+                                        :caps (get-in s [:clone-ui socket :caps 1])))]
+    (when (and (:ok gate) (not (state/clone-busy? (:clone-ui s))))
+      (clone-run!
+       socket
+       (fn []
+         (if-let [plan (plan-fn (get-in @state/*state [:clone-ui socket]))]
+           (let [r (deref (driver/run-clone-plan! section (get s-clone/socket-number socket)
+                                                  (or sid 1) plan (or opts {})))
+                 r (if (map? r) r {:ok false :message "The plan did not run"})]
+             (state/clone-ui-assoc! socket
+                                    :last-plan-result r
+                                    :msg (if (:ok r) "Done." (or (:message r) "The plan failed.")))
+             (when on-result (on-result r)))
+           (state/clone-ui-assoc! socket :msg "Nothing to do.")))))))
+
+
+;;; Chip setting sessions
+
+(defn- clone-plan!
+  "Run `plan` on SID `sid` of the `chip-key` chip in `socket-key` and wait.
+   Return the result map."
+  [chip-key socket-key sid plan]
+  (let [r (deref (driver/run-clone-plan! chip-key (get s-clone/socket-number socket-key)
+                                         sid plan))]
+    (if (map? r) r {:ok false :message "The plan did not run"})))
+
+(defn- plan-error
+  "Return the text of the failed plan result `r`."
+  [r]
+  (or (:message r)
+      (when (string? (:error r)) (:error r))
+      "the plan failed"))
+
+(defn- clone-gate-open?
+  "True when the gate of `chip-key` in `socket-key` is open and no clone
+   session runs."
+  [chip-key socket-key]
+  (let [s (:clone-ui @state/*state)]
+    (and (:ok (s-clone/gate-view (assoc (clone-ctx chip-key socket-key)
+                                        :caps (get-in s [socket-key :caps 1]))))
+         (not (state/clone-busy? s)))))
+
+
+(defn- arm2sid-cs2-refusal
+  "Return the refusal text of SID `sid` of the ARM2SID in `socket-key` when
+   the map of socket one SID 1 places a role behind CS2 and the target has no
+   config endpoint, else nil. `image1` is the known SID 1 image of socket one,
+   else the map is read through socket one SID 1. Write nothing. A socket one
+   that is no gated ARM2SID or a failed read gives nil. Call inside
+   `clone-run!`."
+  ([socket-key sid] (arm2sid-cs2-refusal socket-key sid nil))
+  ([socket-key sid image1]
+   (when (or (= :socket-two socket-key) (= 2 sid))
+     (let [n (get s-clone/socket-number socket-key)]
+       (if (and image1 (= :socket-one socket-key))
+         (arm-plan/cs2-refusal image1 n sid)
+         (when (nil? (s-clone/pre-gate (clone-ctx :arm2sid :socket-one)))
+           (let [r (clone-plan! :arm2sid :socket-one 1 (arm-plan/emulation-plan))]
+             (when (:ok r)
+               (arm-plan/cs2-refusal (arm-plan/decode-memory (:by-tag r)) n sid)))))))))
+
+(defn- sidemu-custom-refusal
+  "Read the flags of a staged SIDEmu custom model before the type request.
+   Return the refusal text, nil when the request may go out. Call inside
+   `clone-run!`."
+  [chip-key socket-key sid {:keys [type variant]}]
+  (when (and (= :sidemu chip-key) (se-plan/custom-variant? variant))
+    (let [r (clone-plan! chip-key socket-key sid (se-plan/custom-flags-plan variant))]
+      (if (:ok r)
+        (se-plan/check-custom-model variant type (get (:by-tag r) :custom-flags))
+        (str "Custom model flags not read: " (plan-error r))))))
+
+
+;;; FPGASID settings
+
+;; Every session runs with SID 1: the config endpoint of both SIDs sits at the
+;; first SID address of the socket.
+
+(defn- fpgasid-run!
+  "Run `plan` on the FPGASID in `socket-key` and wait. Return the result map."
+  [socket-key plan]
+  (clone-plan! :fpgasid socket-key 1 plan))
+
+(defn- fpgasid-base [socket-key]
+  (get-in @state/*state [:config socket-key :sid1 :addr]))
+
+(defn- fpgasid-read-sid!
+  "Read the live registers of SID `sid`. Return `{:raw {reg byte}}` or
+   `{:error text}`."
+  [socket-key sid fpga-rev]
+  (let [r (fpgasid-run! socket-key
+                        (fs-plan/read-plan (fpgasid-base socket-key) sid fpga-rev))]
+    (if (:ok r)
+      {:raw (fs-plan/raw-from-result (:by-tag r) :reg)}
+      {:error (format "SID %d read failed: %s" sid (plan-error r))})))
+
+(defn- fpgasid-read!
+  "Read diagnostics, stored slots and the live registers of every SID the
+   chip revision allows into the :values of `socket-key`. A failure drops the
+   values. Call inside `clone-run!`."
+  [socket-key]
+  (let [fail! (fn [text]
+                (state/clone-ui-update! update socket-key dissoc :values)
+                (state/clone-ui-assoc! socket-key :msg text))
+        r     (fpgasid-run! socket-key (fs-plan/diag-plan (fpgasid-base socket-key)))
+        diag  (when (:ok r) (fs-plan/decode-diag (:by-tag r)))]
+    (if-not diag
+      (fail! (str "Read failed: " (if (:ok r) "incomplete reply" (plan-error r))))
+      (let [rev  (:fpga-rev diag)
+            sid2 (>= rev fs-plan/min-sid2-rev)]
+        (loop [[sid & more] (if sid2 [1 2] [1])
+               raws         {}]
+          (if sid
+            (let [{:keys [raw error]} (fpgasid-read-sid! socket-key sid rev)]
+              (if error
+                (fail! error)
+                (recur more (assoc raws sid raw))))
+            (state/clone-ui-assoc!
+             socket-key
+             :values {:diag diag :raw raws}
+             :msg (if sid2
+                    "FPGASID read."
+                    (format "FPGASID read. SID 2 needs FPGA revision %d or higher."
+                            fs-plan/min-sid2-rev)))))))))
+
+(defn- register-text [{:keys [reg wrote] got :read}]
+  (format "$%02X wrote $%02X, read %s" reg wrote (if got (format "$%02X" got) "nothing")))
+
+(defn- fpgasid-write-sid!
+  "Write the items of `values` to SID `sid`: fresh register read, guarded
+   write, readback check. Return `{:ok bool :text str}`."
+  [socket-key sid values]
+  (let [rev (get-in @state/*state [:clone-ui socket-key :values :diag :fpga-rev])
+        {:keys [raw error]} (fpgasid-read-sid! socket-key sid rev)]
+    (if error
+      {:ok false :text error}
+      (let [{:keys [plan regs error]}
+            (fs-plan/try-write-plan (fpgasid-base socket-key) sid
+                                    {:set values :old raw :fpga-rev rev})]
+        (if error
+          {:ok false :text (format "SID %d: %s" sid error)}
+          (let [r (fpgasid-run! socket-key plan)]
+            (if-not (:ok r)
+              (do (state/clone-ui-update!
+                   update-in [socket-key :values :raw] dissoc sid)
+                  {:ok false
+                   :text (format "SID %d write failed: %s. Press READ." sid (plan-error r))})
+              (let [{:keys [ok mismatches unverified]} (fs-plan/verify-write (:by-tag r) regs)
+                    after (merge raw (fs-plan/raw-from-result (:by-tag r) :post))]
+                (state/clone-ui-update! assoc-in [socket-key :values :raw sid] after)
+                (when (and ok (contains? values :digifix))
+                  (state/clone-ui-update! assoc-in [socket-key :values :digifix sid]
+                                          (:digifix values)))
+                (if ok
+                  {:ok true
+                   :text (str (format "SID %d applied" sid)
+                              (if (seq unverified)
+                                ", Digifix value unverified (no readback)."
+                                " and verified."))}
+                  {:ok false
+                   :text (format "SID %d readback differs: %s." sid
+                                 (string/join "; " (map register-text mismatches)))})))))))))
+
+(defmethod handle :fpgasid-read [{:keys [socket]}]
+  (when (clone-gate-open? :fpgasid socket)
+    (clone-run! socket #(fpgasid-read! socket))))
+
+(defmethod handle :fpgasid-stage [{:keys [socket sid item] value :fx/event}]
+  (let [v (fs-plan/coerce-input item value)]
+    (when (and (some? v) (nil? (fs-plan/value-error sid item v)))
+      (state/clone-ui-update! assoc-in [socket :staged sid item] v))))
+
+(defmethod handle :fpgasid-revert [{:keys [socket]}]
+  (state/clone-ui-update! update socket dissoc :staged))
+
+(defmethod handle :fpgasid-apply [{:keys [socket]}]
+  ;; SID 1 first, stop at the first failure and keep its staged values.
+  (when (clone-gate-open? :fpgasid socket)
+    (let [entry (get-in @state/*state [:clone-ui socket])
+          todo  (sort (fs-plan/pending (:staged entry) (get-in entry [:values :raw])))]
+      (if (empty? todo)
+        (do (state/clone-ui-assoc! socket :msg "No changes.") nil)
+        (clone-run!
+         socket
+         (fn []
+           (loop [[[sid values :as job] & more] todo
+                  texts []]
+             (if-not job
+               (state/clone-ui-assoc! socket :msg (string/join "\n" texts))
+               (let [{:keys [ok text]} (fpgasid-write-sid! socket sid values)
+                     texts (conj texts text)]
+                 (if ok
+                   (do (state/clone-ui-update! update-in [socket :staged] dissoc sid)
+                       (recur more texts))
+                   (state/clone-ui-assoc! socket :msg (string/join "\n" texts))))))))))))
+
+
+;;; PDsid, ARMSID, ARM2SID, SIDEmu, SKPico and BackSID settings
+
+(def ^:private arm-settings
+  {:label          "ARMSID"
+   :items          arm-plan/items
+   :values         arm-plan/values
+   :read-plan      arm-plan/read-plan
+   :decode-read    arm-plan/decode-read
+   :try-write-plan arm-plan/try-write-plan
+   :verify-write   arm-plan/verify-write})
+
+(defn- right-channel-note
+  "Return the ARM2SID mode text for a SID 2 that failed the identity check of
+   the plan result `r`, the emulation mode read through SID 1, else nil. Call
+   inside `clone-run!`."
+  [socket-key sid r]
+  (when (and (= 2 sid) (arm-plan/identity-failed? r))
+    (let [m    (clone-plan! :arm2sid socket-key 1 (arm-plan/emulation-plan))
+          text (arm-plan/right-channel-text (arm-plan/decode-memory (:by-tag m)))
+          lost (when (seq (:exit-errors m))
+                 (format (str "The exit block of the SID 1 mode read failed: %s. "
+                              "Power cycle the SID")
+                         (string/join "; " (:exit-errors m))))]
+      (not-empty (string/join "\n" (remove nil? [text lost]))))))
+
+(def ^:private arm2sid-settings
+  (assoc arm-settings
+         :label         "ARM2SID"
+         :sid-read-plan #(arm-plan/read-plan :arm2sid %)
+         :failure-note  right-channel-note))
+
+(def ^:private item-chips
+  "Chip key to the plan functions of its item table. A chip without a
+   writable item has no write functions. `:items-fn` (register image to item
+   table) replaces `:items`. With `:reread?` a write is verified by a second
+   read and `:verify-write` takes its register image. `:line-change` refuses a
+   write when the fresh read does not fit the stored one, `:write-notes` adds
+   warnings to the write message and `:target` names what was written.
+   `:sid-read-plan` (fn of the SID number) replaces `:read-plan`,
+   `:failure-note` adds a text to a failed read."
+  {:armsid  arm-settings
+   :arm2sid arm2sid-settings
+   :pdsid   {:label       "PDsid"
+             :items       pd-plan/items
+             :values      pd-plan/values
+             :read-plan   pd-plan/read-plan
+             :decode-read pd-plan/decode-read}
+   :sidemu  {:label          "SIDEmu"
+             :items          se-plan/items
+             :values         se-plan/values
+             :read-plan      se-plan/read-plan
+             :decode-read    se-plan/decode-read
+             :try-write-plan se-plan/try-write-plan
+             :verify-write   se-plan/verify-write}
+   :skpico  {:label          "SKPico"
+             :items-fn       sk-plan/items-for
+             :values         sk-plan/values
+             :read-plan      sk-plan/read-plan
+             :decode-read    sk-plan/decode-read
+             :try-write-plan sk-plan/try-write-plan
+             :verify-write   sk-plan/verify-write
+             :reread?        true
+             :line-change    sk-plan/line-change
+             :write-notes    sk-plan/write-notes
+             :target         "Profile"}
+   :backsid {:label       "BackSID"
+             :items       bs-plan/items
+             :values      bs-plan/values
+             :read-plan   bs-plan/read-plan
+             :decode-read bs-plan/decode-read}})
+
+(defn- chip-items
+  "Return the item table of `chip-key` for the register image `image`, nil for
+   a chip without one."
+  [chip-key image]
+  (let [{:keys [items items-fn]} (item-chips chip-key)]
+    (if items-fn (items-fn image) items)))
+
+(defn- setting-sids
+  "Return the SID numbers that hold settings: both channels of a dual
+   ARM2SID, else SID 1."
+  [chip-key socket-key]
+  (if (= :arm2sid chip-key)
+    (s-clone/sids-of-socket (:config @state/*state) socket-key)
+    [1]))
+
+(defn- chip-read-sid!
+  "Read the settings of SID `sid`. Return `{:image m}` or `{:error text}`.
+   `image1` is the SID 1 image of `socket-key` when known, an ARM2SID SID 2
+   without a config endpoint is refused from its map before any bus access."
+  ([chip-key socket-key sid] (chip-read-sid! chip-key socket-key sid nil))
+  ([chip-key socket-key sid image1]
+  (let [{:keys [read-plan sid-read-plan decode-read failure-note]}
+        (item-chips chip-key)
+        plan (if sid-read-plan (sid-read-plan sid) (read-plan))
+        text (when (= :arm2sid chip-key) (arm2sid-cs2-refusal socket-key sid image1))
+        r    (if text {:ok false} (clone-plan! chip-key socket-key sid plan))
+        res  (cond
+               text      {:error text}
+               (:ok r)   (decode-read (:by-tag r))
+               :else     (let [note (when failure-note (failure-note socket-key sid r))]
+                           {:error (cond-> (plan-error r) note (str "\n" note))}))]
+    (when (contains? (:image res) :u64)
+      (state/clone-ui-assoc! socket-key :u64fw (:u64 (:image res))))
+    res)))
+
+(defn- chip-read!
+  "Read the settings of every SID into the :values of `socket-key`. Stop at
+   the first failure and keep the SIDs read before it. Call inside
+   `clone-run!`."
+  [chip-key socket-key]
+  (loop [[sid & more] (setting-sids chip-key socket-key)
+         raws         {}]
+    (let [{:keys [image error]} (when sid (chip-read-sid! chip-key socket-key sid (get raws 1)))]
+      (if image
+        (recur more (assoc raws sid image))
+        (do (state/clone-ui-update!
+             update socket-key
+             (fn [e] (if (seq raws)
+                       (assoc e :values {:raw raws})
+                       (dissoc e :values))))
+            (state/clone-ui-assoc!
+             socket-key
+             :msg (if error
+                    (format "SID %d read failed: %s" sid error)
+                    (str (:label (item-chips chip-key)) " read."))))))))
+
+(defn- chip-verify!
+  "Judge the successful write result `r` of the bytes `want` on top of the
+   register image `image`, by a second read for a `:reread?` chip. Return the
+   `:verify-write` map, or `{:error text}` when the second read fails."
+  [chip-key socket-key sid image r want]
+  (let [{:keys [reread? verify-write]} (item-chips chip-key)]
+    (if reread?
+      (let [{after :image error :error} (chip-read-sid! chip-key socket-key sid)]
+        (if error
+          {:error error}
+          (verify-write after want)))
+      (verify-write image (:by-tag r) want))))
+
+(defn- chip-write-sid!
+  "Write the items of `wishes` to SID `sid`: fresh read, guarded write,
+   readback check. Return `{:ok bool :text str}`."
+  [chip-key socket-key sid wishes]
+  (let [{:keys [try-write-plan line-change write-notes target]} (item-chips chip-key)
+        target   (or target (format "SID %d" sid))
+        raw-path [socket-key :values :raw]
+        before   (get-in @state/*state (into [:clone-ui] (conj raw-path sid)))
+        {:keys [image error]} (chip-read-sid! chip-key socket-key sid
+                                              (get-in @state/*state
+                                                      (into [:clone-ui] (conj raw-path 1))))
+        dualsid?(true? (get-in @state/*state [:config socket-key :dualsid]))
+        noted    (fn [after text]
+                   (string/join "\n" (cons text (when write-notes
+                                                  (write-notes after wishes dualsid?)))))
+        lost     (fn [text]
+                   (state/clone-ui-update! update-in raw-path dissoc sid)
+                   {:ok false :text (noted nil (str text ". Press READ."))})]
+    (if error
+      {:ok false :text (format "SID %d read failed: %s" sid error)}
+      (let [_ (state/clone-ui-update! assoc-in (conj raw-path sid) image)
+            {:keys [plan want error]} (if-let [m (when line-change
+                                                   (line-change before image))]
+                                        {:error m}
+                                        (try-write-plan image wishes))]
+        (if error
+          {:ok false :text (format "%s: %s" target error)}
+          (let [r (clone-plan! chip-key socket-key sid plan)]
+            (if-not (:ok r)
+              (lost (format "%s write failed: %s" target (plan-error r)))
+              (let [{:keys [ok after mismatches error]}
+                    (chip-verify! chip-key socket-key sid image r want)]
+                (if error
+                  (lost (format "%s verify read failed: %s" target error))
+                  (do
+                    (state/clone-ui-update! assoc-in (conj raw-path sid) after)
+                    {:ok   ok
+                     :text (noted after
+                                  (if ok
+                                    (format "%s applied and verified." target)
+                                    (format "%s readback differs: %s." target
+                                            (string/join "; " mismatches))))}))))))))))
+
+(defn- clone-read-on-open!
+  "Read the chip settings when the gate is open and the capabilities of SID 1
+   are usable. Call inside `clone-run!`, after the capability read."
+  [chip-key socket-key]
+  (let [caps (get-in @state/*state [:clone-ui socket-key :caps 1])
+        gate (s-clone/gate-view (assoc (clone-ctx chip-key socket-key) :caps caps))]
+    (when (and (:ok gate) (s-clone/caps-usable? caps))
+      (cond
+        (= :fpgasid chip-key) (fpgasid-read! socket-key)
+        (item-chips chip-key) (chip-read! chip-key socket-key)))))
+
+(defmethod handle :clone-settings-read [{:keys [section socket]}]
+  (when (and (item-chips section) (clone-gate-open? section socket))
+    (clone-run! socket #(chip-read! section socket))))
+
+(defmethod handle :clone-settings-stage [{:keys [section socket sid item] value :fx/event}]
+  (when-let [table (chip-items section (get-in @state/*state
+                                               [:clone-ui socket :values :raw sid]))]
+    (let [v (items/coerce-input table item value)]
+      (when (and (some? v) (nil? (items/value-error table item v)))
+        (state/clone-ui-update! assoc-in [socket :staged sid item] v)))))
+
+(defmethod handle :clone-settings-revert [{:keys [socket]}]
+  (state/clone-ui-update! update socket dissoc :staged))
+
+(defmethod handle :clone-settings-apply [{:keys [section socket]}]
+  ;; SID 1 first, stop at the first failure and keep its staged values.
+  (let [{:keys [values try-write-plan]} (item-chips section)]
+    (when (and try-write-plan (clone-gate-open? section socket))
+      (let [entry (get-in @state/*state [:clone-ui socket])
+            table (chip-items section (get-in entry [:values :raw 1]))
+            todo  (sort (items/pending table values (:staged entry)
+                                       (get-in entry [:values :raw])))]
+        (if (empty? todo)
+          (do (state/clone-ui-assoc! socket :msg "No changes.") nil)
+          (clone-run!
+           socket
+           (fn []
+             (loop [[[sid wishes :as job] & more] todo
+                    texts []]
+               (if-not job
+                 (state/clone-ui-assoc! socket :msg (string/join "\n" texts))
+                 (let [{:keys [ok text]} (chip-write-sid! section socket sid wishes)
+                       texts (conj texts text)]
+                   (if ok
+                     (do (state/clone-ui-update! update-in [socket :staged] dissoc sid)
+                         (recur more texts))
+                     (state/clone-ui-assoc! socket :msg (string/join "\n" texts)))))))))))))

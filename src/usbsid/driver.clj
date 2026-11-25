@@ -40,6 +40,7 @@
    [usbsid.logging :as logging]
    [usbsid.state :as state]
    [usbsid.net :as net]
+   [usbsid.sid.bus :as bus]
    [usbsid.config-model :as model])
   (:import
    [usbsid USBSID USBSIDDevice Config$Cfg Config$CLK Cmd]))
@@ -1173,3 +1174,432 @@
           (state/log! "Preset applied. Reading updated config")
           @(read-config!))
         (state/log! (str "Preset " (name preset-key) " has no direct command"))))))
+
+
+;;; Clone chip commands and raw bus adapter
+
+;; Every Java call of this section sits in a jv-* fn, tests redefine those.
+
+(def clone-feature-bit
+  "US_FEATURES bit of the clone chip commands."
+  0x02)
+
+(defn- jv-features [] (.USBSID_getfeatures ^USBSID @drv-atom))
+
+(defn- jv-caps [socket sid]
+  (.USBSID_clonegetcaps ^USBSID @drv-atom (int socket) (int sid)))
+
+(defn- jv-set-sidtype [socket sid type variant]
+  (.USBSID_clonesetsidtype ^USBSID @drv-atom (int socket) (int sid) (int type) (int variant)))
+
+(defn- jv-sync [mask]
+  (.USBSID_clonesync ^USBSID @drv-atom (int mask)))
+
+(defn- jv-configack []
+  (read-raw (.get Config$Cfg/READ_CONFIGACK)))
+
+(defn- jv-read [addr]
+  (.USBSID_read ^USBSID @drv-atom (int addr)))
+
+(defn- jv-async-write [packet]
+  (USBSIDDevice/asyncWrite ^bytes packet))
+
+(defn- sleep-ms [ms]
+  (Thread/sleep (long ms)))
+
+(def ^:private clone-status-texts
+  {0    "Applied and verified"
+   1    "Invalid socket, SID, type or variant"
+   2    "The socket holds a real, unknown or unsupported chip"
+   3    "The chip cannot do this type, SID, variant or action"
+   4    "The live probe found another chip than configured"
+   5    "The chip readback differs, the previous type is restored"
+   6    "The chip sequence or the config flash readback failed"
+   7    "The bus is busy or the config awaits a confirmation, retry later"
+   8    "The socket or SID slot is disabled"
+   0xFF "Not selected"})
+
+(defn clone-status->text
+  "Return the display text of CloneStatus code `status`. A nil status stands
+  for firmware without clone commands, or no reply."
+  [status]
+  (if (nil? status)
+    "The firmware has no clone chip commands or sent no reply"
+    (get clone-status-texts status (str "Unknown clone status " status))))
+
+(defn features
+  "Read the firmware feature bits (US_FEATURES). Return 0..255, or nil when
+  the firmware predates the command, no board is open or the read fails."
+  []
+  (when (model/fw-at-least? (get-in @state/*state [:connection :fw-version]) [0 8 0])
+    (try
+      (let [v (jv-features)]
+        (when (and (integer? v) (<= 0 v 0xFF)) (long v)))
+      (catch Exception _ nil))))
+
+(defn clone-supported?
+  "Return true when feature bits `feats` (default: read from the board) have
+  the clone chip bit set."
+  ([] (clone-supported? (features)))
+  ([feats]
+   (boolean (and (integer? feats)
+                 (<= 0 feats 0xFF)
+                 (pos? (bit-and (long feats) clone-feature-bit))))))
+
+(defn- clone-available?
+  "Return true when a board is open and its feature bits include the clone
+  bit. Prefer the bits cached at connect over a live read."
+  []
+  (and (some? @drv-atom)
+       (let [cached (get-in @state/*state [:connection :features])]
+         (clone-supported? (if (integer? cached) cached (features))))))
+
+(def ^:private persistence-keys {0 :volatile 1 :auto 2 :explicit})
+
+(def ^:private caps-flag-bits
+  [[0x01 :sid-ok] [0x02 :fm-per-sid] [0x04 :fm-no-verify] [0x08 :set-type]
+   [0x10 :read-type] [0x20 :save] [0x40 :raw] [0x80 :skpico-u64]])
+
+(defn- mask->sid-types
+  "Return the SID type keys of type mask `mask`, bit n = SIDType id n."
+  [mask]
+  (vec (for [{:keys [key id]} model/sid-types
+             :when (and (>= id 2) (bit-test mask id))]
+         key)))
+
+(defn parse-clone-caps
+  "Convert a `usbsid.Config$CloneCaps` to a map, nil for nil. Keys:
+  `:chip-type` id, `:chip` key, `:sid-types` (`:mos8580` `:mos6581` `:fmopl`),
+  `:variants-8580`, `:variants-6581` and `:variants-fmopl` masks,
+  `:persistence` (`:volatile` `:auto` `:explicit`), `:flags` set (with
+  `:skpico-u64` for SIDKick-pico Ultimate64 firmware), `:flag-bits`,
+  `:status` and `:ok` (status is CLONE_OK)."
+  [^usbsid.Config$CloneCaps caps]
+  (when caps
+    (let [flags (.flags caps)]
+      {:chip-type      (.chipType caps)
+       :chip           (:key (get model/chip-type-by-id (.chipType caps)))
+       :sid-types      (mask->sid-types (.sidTypes caps))
+       :variants-8580  (.variants8580 caps)
+       :variants-6581  (.variants6581 caps)
+       :variants-fmopl (.variantsFMOpl caps)
+       :persistence    (get persistence-keys (.persistence caps) :unknown)
+       :flags          (into #{} (keep (fn [[bit k]] (when (pos? (bit-and flags bit)) k)))
+                             caps-flag-bits)
+       :flag-bits      flags
+       :status         (.status caps)
+       :ok             (zero? (.status caps))})))
+
+(defn clone-caps
+  "Read the clone capabilities of SID `sid` (1 or 2) in socket `socket` (1 or
+  2), see `parse-clone-caps`. Return nil on bad arguments, firmware without
+  clone commands, no reply or an error. Blocks up to 2 s: call it off the FX
+  thread."
+  [socket sid]
+  (when (and (#{1 2} socket) (#{1 2} sid) (clone-available?))
+    (try
+      (parse-clone-caps (jv-caps socket sid))
+      (catch Exception e
+        (state/log! (str "Clone caps error: " (.getMessage e)))
+        nil))))
+
+(defn config-acknowledged?
+  "Return true when the board waits for no config acknowledge (READ_CONFIGACK
+  replies 0), false when it waits, nil on no reply. Boards before PCB v1.5
+  always answer 0."
+  []
+  (try
+    (let [raw (jv-configack)]
+      (when (and raw (pos? (alength ^bytes raw)))
+        (zero? (aget ^bytes raw 0))))
+    (catch Exception _ nil)))
+
+(defn- with-bus-lock
+  "Call `f` while holding the bus lock. Return `::busy` when another thread
+  holds it."
+  [f]
+  (let [^java.util.concurrent.locks.ReentrantLock lock bus/bus-lock]
+    (if (.tryLock lock)
+      (try (f) (finally (.unlock lock)))
+      ::busy)))
+
+(defn- clone-command!
+  "Run `f` (returns a result map) under the bus lock. Return a refusal map
+  when the clone bit is clear or the bus is busy, and an error map when `f`
+  throws. Never throw."
+  [label f]
+  (let [refuse (fn [reason msg]
+                 (state/log! (str label ": " msg))
+                 {:ok false :status nil :error reason :message msg})]
+    (try
+      (if-not (clone-available?)
+        (refuse :no-clone-fw (clone-status->text nil))
+        (let [r (with-bus-lock f)]
+          (if (= ::busy r)
+            (refuse :busy (bus/reason->text :busy))
+            r)))
+      (catch Throwable t
+        (logging/severe (str label " error") t)
+        (refuse :exception (str (.getName (class t)) " - " (.getMessage t)))))))
+
+(defn clone-set-sidtype!
+  "Request SID type id `type` (2 8580, 3 6581, 4 FMOpl) with chip variant
+  `variant` for SID `sid` of socket `socket` (CLONE_SET_SIDTYPE). Return a
+  future of `{:ok :status :message}`, plus `:type :variant :persisted` on a
+  reply. The caller reads the board config back after an `:ok` result."
+  [socket sid type variant]
+  (with-driver "Clone set SID type"
+    (fn []
+      (if-not (and (#{1 2} socket) (#{1 2} sid))
+        {:ok false :status 1 :message (clone-status->text 1)}
+        (clone-command!
+         "Clone set SID type"
+         (fn []
+           (state/log! (format "Setting clone SID type: socket %d SID %d type %d variant %d"
+                               socket sid type variant))
+           (let [^usbsid.Config$CloneResult r (jv-set-sidtype socket sid type variant)]
+             (if (nil? r)
+               (do (state/log! "Clone set SID type: no reply")
+                   {:ok false :status nil :message (clone-status->text nil)})
+               (let [status (.status r)]
+                 (state/log! (str "Clone set SID type: " (clone-status->text status)))
+                 {:ok        (zero? status)
+                  :status    status
+                  :type      (.type r)
+                  :variant   (.variant r)
+                  :persisted (.persisted r)
+                  :message   (clone-status->text status)})))))))))
+
+(def ^:private sync-positions
+  "Socket key, SID key and SID number of each CLONE_SYNC reply byte."
+  [[:socket-one :sid1 1] [:socket-one :sid2 2]
+   [:socket-two :sid1 1] [:socket-two :sid2 2]])
+
+(defn- board-config
+  "Return the board config of state `s`. A config with unwritten changes is
+  parsed from its raw reply, nil without one."
+  [s]
+  (if-not (:dirty s)
+    (:config s)
+    (when-let [raw (get-in s [:config :raw-config])]
+      (parse-config-bytes (current-fw-line) raw))))
+
+(defn- sid-absent?
+  "Return true when `config` shows no SID at the sync position: socket
+  disabled, no second SID or type N/A. An unknown socket counts as present."
+  [config [socket-key sid-key sid]]
+  (let [socket (get config socket-key)]
+    (boolean
+     (and socket
+          (or (false? (:enabled socket))
+              (and (= 2 sid) (false? (:dualsid socket)))
+              (= :na (get-in socket [sid-key :type])))))))
+
+(defn- sync-result
+  "Return the `clone-sync!` result map of the four `statuses` and the board
+  `config`."
+  [statuses config]
+  (let [failing (first (for [[st pos] (map vector statuses sync-positions)
+                             :when (not (or (#{0 0xFF} st)
+                                            (sid-absent? config pos)))]
+                         st))
+        synced? (boolean (some #{0} statuses))
+        ok      (and synced? (nil? failing))
+        message (cond
+                  ok      "Chips synced"
+                  failing (clone-status->text failing)
+                  :else   "Nothing synced: no selected SID reports OK")]
+    {:ok       ok
+     :status   (or failing (if synced? 0 8))
+     :statuses statuses
+     :messages (mapv clone-status->text statuses)
+     :message  message}))
+
+(defn clone-sync!
+  "Push the board SID types to the clone chips of the sockets in bit mask
+  `socket-mask` (bit 0 socket 1, bit 1 socket 2, 0 both) (CLONE_SYNC). Return
+  a future of `{:ok :status :statuses :messages :message}`: `:statuses` holds
+  the four codes (socket 1 SID 1, socket 1 SID 2, socket 2 SID 1, socket 2
+  SID 2, 0xFF = not selected), `:status` the first failing code or 0, 8 when no
+  SID synced. A code of a SID absent from the board config is no failure.
+  Blocks up to 30 s. The caller reads the board config back afterwards."
+  [socket-mask]
+  (with-driver "Clone sync"
+    (fn []
+      (if-not (and (integer? socket-mask) (<= 0 socket-mask 3))
+        {:ok false :status 1 :message (clone-status->text 1)}
+        (clone-command!
+         "Clone sync"
+         (fn []
+           (state/log! (format "Syncing clone chips, socket mask %d" socket-mask))
+           (let [config (board-config @state/*state)
+                 r      (jv-sync socket-mask)]
+             (if (nil? r)
+               (do (state/log! "Clone sync: no reply")
+                   {:ok false :status nil :message (clone-status->text nil)})
+               (let [result (sync-result (vec r) config)]
+                 (state/log! (str "Clone sync: " (if (:ok result) "done" (:message result))))
+                 result)))))))))
+
+;; Raw bus adapter. The ring buffer is not used: a batch goes out as one
+;; packet, built like the driver thread builds it, through the same
+;; asynchronous transfer.
+
+(def ^:private read-timeout-ms
+  "Wait for a SID read reply. The driver bounds a read at 1 s, the usbx
+  backend can add one transfer timeout slice (5 s)."
+  1500)
+
+(defn clone-write-packet
+  "Build the 64 byte CYCLED_WRITE packet of `writes`, 1 to 15 `[addr val
+  cycles]` triples. Throw `ex-info` on an empty or oversized batch or a value
+  out of range."
+  [writes]
+  (let [n (count writes)]
+    (when-not (<= 1 n bus/max-batch)
+      (throw (ex-info (format "batch of %d writes, need 1 to %d" n bus/max-batch) {:count n})))
+    (let [pkt (byte-array 64)]
+      (aset pkt 0 (unchecked-byte (bit-or (bit-shift-left (.get Cmd/CYCLED_WRITE) 6) (* 4 n))))
+      (doseq [[i [addr v cyc]] (map-indexed vector writes)
+              :let [o (+ 1 (* 4 i))]]
+        (when-not (and (integer? addr) (<= 0 addr 0xFF)
+                       (integer? v) (<= 0 v 0xFF)
+                       (integer? cyc) (<= 0 cyc 0xFFFF))
+          (throw (ex-info (format "bad write %s" (pr-str [addr v cyc])) {:write [addr v cyc]})))
+        (aset pkt o       (unchecked-byte addr))
+        (aset pkt (+ o 1) (unchecked-byte v))
+        (aset pkt (+ o 2) (unchecked-byte (bit-shift-right cyc 8)))
+        (aset pkt (+ o 3) (unchecked-byte cyc)))
+      pkt)))
+
+(defn clone-delay-packet
+  "Build the 3 byte DELAY_CYCLES packet for `cycles` (0..65535) bus cycles."
+  [cycles]
+  (when-not (and (integer? cycles) (<= 0 cycles 0xFFFF))
+    (throw (ex-info (format "bad delay %s" (pr-str cycles)) {:cycles cycles})))
+  (byte-array [(unchecked-byte (bit-or (bit-shift-left (.get Cmd/COMMAND) 6) (.get Cmd/DELAY_CYCLES)))
+               (unchecked-byte (bit-shift-right cycles 8))
+               (unchecked-byte cycles)]))
+
+(defn clone-io
+  "Return the `io` map of `usbsid.sid.bus/run-plan!` for the open board.
+  Writes and delays are sent at once, one packet per call: `:flush!` has
+  nothing to do. A read waits for its reply at most 1.5 s and returns nil on
+  timeout or failure: after a timeout every later read of this map returns
+  nil without touching the board. A read with cycles sends a DELAY_CYCLES
+  packet first. Create one map per plan."
+  []
+  (let [dead? (atom false)
+        send! (fn [packet]
+                (when-not (connected?)
+                  (throw (ex-info "board not connected" {})))
+                (jv-async-write packet))]
+    {:write-batch! (fn [writes] (send! (clone-write-packet writes)))
+     :delay!       (fn [cycles] (send! (clone-delay-packet cycles)))
+     :flush!       (fn [] nil)
+     :sleep-ms!    (fn [ms] (sleep-ms ms))
+     :read!        (fn [addr cyc]
+                     (when-not @dead?
+                       (when (pos? (or cyc 0))
+                         (send! (clone-delay-packet cyc)))
+                       (let [f (future (try (jv-read addr) (catch Throwable _ -1)))
+                             v (deref f read-timeout-ms ::timeout)]
+                         (cond
+                           (= ::timeout v) (do (reset! dead? true) (future-cancel f) nil)
+                           (and (integer? v) (<= 0 v 0xFF)) (long v)
+                           :else nil))))}))
+
+(def ^:private gate-texts
+  {:bad-args       "Socket and SID must be 1 or 2"
+   :bad-plan       "The plan is malformed"
+   :no-clone-fw    "The firmware has no clone chip commands"
+   :no-caps        "The board sent no clone capabilities"
+   :caps-status    "The board refused the capability request"
+   :not-sid-ok     "The chip does not support this SID"
+   :chip-mismatch  "The board reports another chip than requested"
+   :no-ack-reply   "The board did not report its config acknowledge state"})
+
+(defn- gate-refusal
+  [reason & {:as extra}]
+  (merge {:ok false :error reason :stage :gate :reads [] :by-tag {}
+          :message (or (get gate-texts reason) (bus/reason->text reason))}
+         extra))
+
+(defn- board-gate
+  "Run the checks that need the board. Return a refusal map, or nil when the
+  chip may be accessed."
+  [chip socket sid]
+  (if-not (clone-available?)
+    (gate-refusal :no-clone-fw)
+    (let [caps (clone-caps socket sid)]
+      (cond
+        (nil? caps)
+        (gate-refusal :no-caps)
+
+        (not (:ok caps))
+        (gate-refusal :caps-status :status (:status caps)
+                      :message (clone-status->text (:status caps)))
+
+        (not (contains? (:flags caps) :sid-ok))
+        (gate-refusal :not-sid-ok)
+
+        (not= chip (:chip caps))
+        (gate-refusal :chip-mismatch)
+
+        :else
+        (let [ack (config-acknowledged?)]
+          (cond
+            (nil? ack)   (gate-refusal :no-ack-reply)
+            (false? ack) (gate-refusal :config-unacknowledged)))))))
+
+(defn- clone-plan-session
+  [chip socket sid plan opts]
+  (let [config     (or (:config opts) (:config @state/*state))
+        socket-key (get {1 :socket-one 2 :socket-two} socket)
+        sid-key    (get {1 :sid1 2 :sid2} sid)
+        refusal    (cond
+                     (not (and socket-key sid-key))   (gate-refusal :bad-args)
+                     (bus/busy?)                      (gate-refusal :busy)
+                     (bus/validate-plan plan)         (gate-refusal :bad-plan
+                                                                    :message (bus/validate-plan plan))
+                     (not= chip (get-in config [socket-key :chiptype]))
+                     (gate-refusal :chip-mismatch)
+                     :else
+                     (let [g (bus/can-run? (bus/gate-input config socket-key sid))]
+                       (when-not (:ok g)
+                         (gate-refusal (:reason g)))))
+        refusal    (or refusal (board-gate chip socket sid))]
+    (if refusal
+      (do (state/log! (str "Clone plan refused: " (:message refusal)))
+          refusal)
+      (let [base   (get opts :base (get-in config [socket-key sid-key :addr]))
+            _      (state/log! (format "Running clone plan on socket %d SID %d (%s)"
+                                       socket sid (name chip)))
+            result (bus/try-run-plan! (clone-io) plan
+                                      (assoc (select-keys opts [:ms-margin]) :base base))]
+        (state/log! (if (:ok result)
+                      "Clone plan done"
+                      (str "Clone plan failed: " (or (:error result) "unknown error"))))
+        result))))
+
+(defn run-clone-plan!
+  "Run bus plan `plan` (see `usbsid.sid.bus`) on the chip `chip` (key) of SID
+  `sid` in socket `socket`. Refuse before any bus access when: the plan is
+  malformed or a session runs, the stored config fails `bus/can-run?`, the
+  firmware lacks the clone bit, the board capabilities are missing, not OK,
+  without the SID_OK flag or of another chip, or the config awaits an
+  acknowledge. Opts: `:base` chip base address (default: the SID address of
+  the stored config), `:ms-margin`, `:config` (default: the state config).
+  Return a future of the `bus/run-plan!` result. A refusal has `:stage :gate`,
+  `:error` (keyword) and `:message`, and a busy bus gives `:error :busy`."
+  ([chip socket sid plan] (run-clone-plan! chip socket sid plan {}))
+  ([chip socket sid plan opts]
+   (with-driver "Clone plan"
+     (fn []
+       (try
+         (clone-plan-session chip socket sid plan opts)
+         (catch Throwable t
+           (logging/severe "Clone plan error" t)
+           (state/log! (str "Clone plan error: " (.getMessage t)))
+           {:ok false :error (or (.getMessage t) (str t)) :stage :driver
+            :reads [] :by-tag {}}))))))

@@ -313,7 +313,10 @@
   (state/log! (format "Reading FPGASID configuration @ $%02x" addr))
   (let [result (chip/read-clone-chip :FPGASID addr)]
     (reset! config-buffer result)
-    (parse-read-buffer @config-buffer)))
+    (if result
+      (parse-read-buffer result)
+      (do (state/log! "FPGASID configuration read: no reply")
+          {:verified false}))))
 
 (defn clear-config
   []
@@ -344,3 +347,215 @@
   [connected? addr]
   (swap! fpgasid-config dissoc :verified) ; remove verification key
   (read-config connected? addr))
+
+(comment "config"
+
+         (tap> (into [] @config-buffer))
+         (tap> @fpgasid-config)
+         (do
+           (clear-config)
+           (read-config true 0x20))
+         (read-config true 0x20)
+         (read-config false 0x20)
+         (tap> (parse-read-buffer @fpgasid-config))
+         ;
+         )
+
+(comment "parsing"
+         (chip/read-clone-chip :FPGASID 0x20)
+         (read-fpgasid-configuration 0x20)
+
+         (tap>
+          (parse-read-buffer
+           (byte-array [-91, 127, -11, 29, 5, 10, 20, 20, 0, 0, 0, 0, 3, 45, -128, -104, 2, 20, -119, -1, 101, 0, 82, 20, 1, -33, 101, 0, 82,
+                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -113, -1])))
+
+         "
+FPGASID Diagnostic result:
+  Identifier:        F51D (FPGASID)
+  CPLD Revision:     05
+  FPGA Revision:     0A
+  PCA Revision:      14
+  Unique identifier: 8098021489FF6500
+  Clock frequency:   1.016μs
+  Select pins:       14
+  Index config A:    00
+    SID 1 A:         521401
+    SID 2 A:         DF6500
+    Filterbias A
+      SID1/SID2:     00
+  Index config B:    00
+    SID 1 B:         520000
+    SID 2 B:         000000
+    Filterbias B
+      SID1/SID2:     00
+FPGASID configuration of slot A and SID 1
+  Output mode    = dual output over SID1 & SID2 channels -> stereo
+  SID2 addresses = [\"\" \"$de00\" \"\" \"\"]
+  ExtIn source   = analog input
+  Register read  = bitrotation 6581
+  Register delay = 6581
+  Mixed wavform  = 6581
+  Crunchy DAC    = on (6581)
+  Analog filter  = 8580
+  DigiFIX values = 52
+FPGASID configuration of slot A and SID 2
+  ExtIn source   = analog input
+  Register read  = bitrotation 6581
+  Register delay = 6581
+  Mixed wavform  = 6581
+  Crunchy DAC    = on (6581)
+  Analog filter  = 6581
+  DigiFIX values = df
+FPGASID configuration of slot B and SID 1
+  Output mode    = dual output over SID1 & SID2 channels -> stereo
+  SID2 addresses = [\"\" \"\" \"\" \"\"]
+  ExtIn source   = analog input
+  Register read  = bitrotation 6581
+  Register delay = 6581
+  Mixed wavform  = 6581
+  Crunchy DAC    = on (6581)
+  Analog filter  = 6581
+  DigiFIX values = 52
+FPGASID configuration of slot B and SID 2
+  ExtIn source   = analog input
+  Register read  = bitrotation 6581
+  Register delay = 6581
+  Mixed wavform  = 6581
+  Crunchy DAC    = on (6581)
+  Analog filter  = 6581
+  DigiFIX values = 00
+"
+
+         ;
+         )
+
+(comment "result"
+         {:unique_id_7 101,
+          :flta 0,
+          :unique_id_5 137,
+          :fltb 0,
+          :unique_id_2 152,
+          :pca 20,
+          :unique_id_8 0,
+          :sid2
+          {:extinsource "analog input",
+           :readback "bitrotation 6581",
+           :slot "A",
+           :filtermode "6581",
+           :outpumode "dual output over SID1 & SID2 channels -> stereo",
+           :verification [165 127 143 255],
+           :sidno 2,
+           :crunchydac "on (6581)",
+           :mixedwave "6581",
+           :digifx 223,
+           :regdelay "6581",
+           :sid2addr ["" "$de00 " "" "$d420 "]},
+          :unique_id "8098021489FF6500",
+          :unique_id_4 20,
+          :sid4
+          {:extinsource "analog input",
+           :readback "bitrotation 6581",
+           :slot "B",
+           :filtermode "6581",
+           :outpumode "dual output over SID1 & SID2 channels -> stereo",
+           :verification [165 127 143 255],
+           :sidno 2,
+           :crunchydac "on (6581)",
+           :mixedwave "6581",
+           :digifx 0,
+           :regdelay "6581",
+           :sid2addr ["" "" "" ""]},
+          :frequency 1.01625,
+          :unique_id_3 2,
+          :fpga 10,
+          :idxb 0,
+          :sid1
+          {:extinsource "analog input",
+           :readback "bitrotation 6581",
+           :slot "A",
+           :filtermode "8580",
+           :outpumode "dual output over SID1 & SID2 channels -> stereo",
+           :verification [165 127 143 255],
+           :sidno 1,
+           :crunchydac "on (6581)",
+           :mixedwave "6581",
+           :digifx 82,
+           :regdelay "6581",
+           :sid2addr ["" "$de00 " "" ""]},
+          :unique_id_6 255,
+          :select_pins 20,
+          :id "F51D",
+          :sid3
+          {:extinsource "analog input",
+           :readback "bitrotation 6581",
+           :slot "B",
+           :filtermode "6581",
+           :outpumode "dual output over SID1 & SID2 channels -> stereo",
+           :verification [165 127 143 255],
+           :sidno 1,
+           :crunchydac "on (6581)",
+           :mixedwave "6581",
+           :digifx 82,
+           :regdelay "6581",
+           :sid2addr ["" "" "" ""]},
+          :cpld 5,
+          :idnum 62749,
+          :verified true,
+          :unique_id_1 128,
+          :idxa 0})
+
+(comment "hex->str str->hex https://mojoauth.com/binary-encoding-decoding/base16-hexadecimal-with-clojure#decoding-base16-strings"
+
+         "Encoding Data to Base16"
+         (defn bytes->hex-string [bytes]
+           (apply str
+                  (map (fn [b]
+                         (format "%02X" (bit-and 0xFF b)))
+                       bytes)))
+
+         (bytes->hex-string (new String 62749))
+
+         (let [byte-data (byte-array [0xDE 0xAD 0xBE 0xEF])]
+           (bytes->hex-string byte-data))
+
+         "Decoding Base16 Strings"
+         (let [hex-str "DEADBEEF"
+               byte-count (quot (count hex-str) 2)
+               byte-array (make-array Byte/TYPE byte-count)]
+           (loop [i 0]
+             (when (< i byte-count)
+               (let [hex-pair (subs hex-str (* i 2) (* (inc i) 2))
+                     byte-val (Integer/parseInt hex-pair 16)]
+                 (aset byte-array i (byte byte-val)))
+               (recur (inc i))))
+           byte-array)
+
+         "Working with Base16 in Clojure Core"
+         (let [byte-val (byte 255) ; Represents 0xFF
+               big-int (BigInteger. 1 (byte-array [byte-val]))]
+           (.toString big-int 16))
+         ;; => "ff"
+
+         "Using Libraries for Robust Base16 Handling"
+         ;;  (require '[clojure.core.byte-streams :as bs]) ; deprecated
+         ;;  (bs/base16-encode (bs/to-byte-array "hello")) ; deprecated
+         "https://github.com/clj-commons/byte-streams"
+         (clojure.repl.deps/add-lib 'org.clj-commons/byte-streams {:mvn/version "0.3.4"})
+         (require '[clj-commons.byte-streams :as bs])
+         (bs/convert "hello" java.nio.ByteBuffer)
+         (bs/convert *1 String)
+
+         ;; => "68656c6c6f"
+         )
+
+(comment "tests"
+
+         (let [chipconfig @fpgasid-config
+               s "A"]
+           #_(:index chipconfig)
+           #_(select-keys (:index chipconfig) [:1a :2a :s3])
+           (apply format "%02X%02X%02X"
+                  (if (= s "A")
+                    (get (:index chipconfig) :1a)
+                    (get (:index chipconfig) :1b)))))

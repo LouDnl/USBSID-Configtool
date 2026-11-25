@@ -105,23 +105,28 @@
               (assoc-in (into [:config] path) value)
               (assoc :dirty true))))
 
+(declare prune-clone-ui)
+
 (defn set-chiptype!
   "Change the chiptype for extra panels"
   [chipkey value]
-  (swap! *state assoc-in [:connection chipkey] value))
+  (swap! *state (fn [s] (prune-clone-ui (assoc-in s [:connection chipkey] value)))))
 
 (defn set-connection!
   "Update connection status"
   [status fw pcb]
   (swap! *state
-         assoc :connection
-         {:status        status
-          :fw-version    fw
-          :pcb-version   pcb
-          :fw-line       (fw-version->line fw)
-          :config-status :none
-          :chipone       :unknown
-          :chiptwo       :unknown}))
+         (fn [s]
+           (-> s
+               (assoc :connection
+                      {:status        status
+                       :fw-version    fw
+                       :pcb-version   pcb
+                       :fw-line       (fw-version->line fw)
+                       :config-status :none
+                       :chipone       :unknown
+                       :chiptwo       :unknown})
+               (dissoc :clone-ui)))))
 
 
 ;;; MIDI UI state
@@ -166,3 +171,60 @@
                             (fn [m] (let [m (or m {})]
                                       (if (:busy m) m (assoc m :busy true)))))]
     (not (:busy (:net-ui old)))))
+
+
+;;; Clone chip UI state
+
+(def clone-socket-keys
+  "Socket keys of a `:clone-ui` map entry."
+  [:socket-one :socket-two])
+
+(def ^:private socket-chip-key
+  {:socket-one :chipone
+   :socket-two :chiptwo})
+
+(defn prune-clone-ui
+  "Return state `s` without the `:clone-ui` socket entries whose `:chip` is
+   not the chip detected in that socket. An entry without `:chip` stays."
+  [s]
+  (if-let [ui (:clone-ui s)]
+    (assoc s :clone-ui
+           (reduce (fn [m sk]
+                     (let [chip (get-in m [sk :chip])]
+                       (if (and chip
+                                (not= chip (get-in s [:connection (socket-chip-key sk)])))
+                         (dissoc m sk)
+                         m)))
+                   ui clone-socket-keys))
+    s))
+
+(defn clone-ui-update!
+  "Apply `f` with `args` to the :clone-ui map ({socket-key entry} plus
+   :selected). Return the new map. An entry holds :chip, :caps, :busy, :msg,
+   :type-staged, :sid-msgs and, for chip settings, :values and :staged, plus
+   :u64fw, the SKPico firmware line of the last settings read."
+  [f & args]
+  (:clone-ui (swap! *state update :clone-ui (fn [m] (apply f (or m {}) args)))))
+
+(defn clone-ui-assoc!
+  "Assoc key/value pairs into the :clone-ui entry of `socket-key`. Return the
+   new :clone-ui map."
+  [socket-key & kvs]
+  (clone-ui-update! (fn [m] (update m socket-key (fn [e] (apply assoc (or e {}) kvs))))))
+
+(defn clone-busy?
+  "True when any socket entry of :clone-ui map `ui` is busy. One session
+   runs at a time, whatever the socket."
+  [ui]
+  (boolean (some #(get-in ui [% :busy]) clone-socket-keys)))
+
+(defn clone-ui-try-busy!
+  "Set :busy on the entry of `socket-key` when no entry is busy. Return true
+   when this call set it."
+  [socket-key]
+  (let [[old _] (swap-vals! *state update :clone-ui
+                            (fn [m] (let [m (or m {})]
+                                      (if (clone-busy? m)
+                                        m
+                                        (assoc-in m [socket-key :busy] true)))))]
+    (not (clone-busy? (:clone-ui old)))))
