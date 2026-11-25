@@ -215,6 +215,23 @@
     (is (= 2   i))   ; NTSC id = 2
     (is (= 1   v)))) ; lock = true
 
+(defn- clock-triple
+  "First SET_CONFIG triple built by single-config-item for path/value."
+  [current path value]
+  (first (driver/config->commands
+          (driver/single-config-item current path value))))
+
+(deftest single-item-lock-keeps-clock-rate
+  (is (= [0x0 2 1] (clock-triple {:clock-rate :ntsc :lock-clockrate false}
+                                 [:lock-clockrate] true))))
+
+(deftest single-item-rate-keeps-lock
+  (is (= [0x0 2 1] (clock-triple {:clock-rate :pal :lock-clockrate true}
+                                 [:clock-rate] :ntsc))))
+
+(deftest single-item-clock-missing-state-uses-defaults
+  (is (= [0x0 2 0] (clock-triple {} [:clock-rate] :ntsc))))
+
 (deftest commands-socket-one-enabled
   (let [cfg  (assoc-in model/initial-config [:socket-one :enabled] true)
         cmds (driver/config->commands cfg)
@@ -272,6 +289,28 @@
     (is (= [0x9 1 0] (nth (driver/config->commands
                            (assoc model/initial-config :fmopl {:enabled true :sidno 0})) 19)))
     (is (= 19 (get driver/config-path->command-id [:fmopl :sidno])))))
+
+(deftest fmopl-write-plan-decisions
+  (let [plan (fn [cur path v] (driver/fmopl-write-plan {:fmopl cur} path v))]
+    (testing "enable with sidno 0 or nil is refused with a warning"
+      (doseq [cur [{:enabled false :sidno 0} {:enabled false} nil]]
+        (let [p (plan cur [:fmopl :enabled] true)]
+          (is (false? (:send? p)))
+          (is (false? (:reread? p)))
+          (is (= "FMOpl needs a SID number 1-4" (:warn p))))))
+    (testing "enable with sidno 1-4 sends and re-reads"
+      (doseq [n [1 2 3 4]]
+        (is (= {:send? true :reread? true :warn nil}
+               (plan {:enabled false :sidno n} [:fmopl :enabled] true)))))
+    (testing "disable always sends"
+      (is (true? (:send? (plan {:enabled true :sidno 0} [:fmopl :enabled] false))))
+      (is (true? (:reread? (plan {:enabled true :sidno 2} [:fmopl :enabled] false)))))
+    (testing "sidno change while enabled"
+      (is (true? (:send? (plan {:enabled true :sidno 2} [:fmopl :sidno] 3))))
+      (is (false? (:send? (plan {:enabled true :sidno 2} [:fmopl :sidno] 0)))))
+    (testing "non-fmopl path is unaffected"
+      (is (= {:send? true :reread? false :warn nil}
+             (driver/fmopl-write-plan {} [:rx-ring] true))))))
 
 (deftest parse-clock-link-bit
   (testing "byte 6 bit 0 = external-clock (read-only), bit 1 = clock-link"
@@ -443,3 +482,24 @@
   (testing "GUI event dispatches to a handler"
     (require 'usbsid.events)
     (is (contains? (methods @(resolve 'usbsid.events/handle)) :reset-sid-registers))))
+(deftest config-change-ordering
+  (require 'usbsid.events)
+  (let [plan (resolve 'usbsid.events/config-change-plan)
+        conn {:status :connected :fw-line :v0_7}]
+    (testing "state update comes before the board write"
+      (is (= [[:state [:fmopl :enabled] true] [:driver [:fmopl :enabled] true]]
+             (plan conn [:fmopl :enabled] true))))
+    (testing "no board write when not connected, unknown or legacy"
+      (is (= [[:state [:a] 1]] (plan {:status :disconnected :fw-line :v0_7} [:a] 1)))
+      (is (= [[:state [:a] 1]] (plan {:status :connected :fw-line :unknown} [:a] 1)))
+      (is (= [[:state [:a] 1]] (plan {:status :connected :fw-line :legacy} [:a] 1))))
+    (testing "last-preset never reaches the board"
+      (is (= [[:state [:last-preset] 2]] (plan conn [:last-preset] 2))))))
+
+(deftest config-read-gate
+  (is (true? (driver/config-read-ready? "0.7.0")))
+  (is (true? (driver/config-read-ready? "0.5.1")))
+  (is (false? (driver/config-read-ready? nil)))
+  (is (false? (driver/config-read-ready? "0.0.0-ERROR")))
+  (is (false? (driver/config-read-ready? "garbage"))))
+

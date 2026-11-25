@@ -294,7 +294,7 @@
     :reset-dflts  (popup
                    hover-popup
                    button
-                   "RESET DEFAULTS:\nReset the USBSID-Pico configuration to default settings and reboot/power cycle."
+                   "RESET DEFAULTS:\nReset the USBSID-Pico configuration to default settings. Older firmware needs a reboot or power cycle to apply them."
                    {:fx/type     :button
                     :text        "RESET DEFAULTS"
                     :on-action   {:event/type :reset-config

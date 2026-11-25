@@ -464,39 +464,42 @@
           ; "invalid response after retries" instead of a silent zeroed config.
           (java.util.Arrays/copyOfRange ^bytes result 0 64))))))
 
+(defn- read-raw
+  "Read the 64 byte reply of command byte `cmd`. Return nil on a timeout or a
+  failed transfer."
+  [cmd]
+  (.USBSID_rwconfigcommand @drv-atom (bit-and (long cmd) 0xff) (int 64)
+                           (into-array Byte [(byte 0)])))
+
+(defn- read-version
+  "Read the version string reply of command byte `cmd`. Return `error` on a
+  reply of another command. Log and return nil on no reply."
+  [label cmd error]
+  (if-let [^bytes raw (read-raw cmd)]
+    (let [rawversion (java.util.Arrays/copyOfRange raw 2 (+ 2 (Byte/toUnsignedInt (aget raw 1))))]
+      (if (= (aget raw 0) (unchecked-byte cmd))
+        (String. rawversion)
+        error))
+    (do (state/log! (str label ": no reply"))
+        nil)))
+
 (defn- do-read-pcbversion
-  "Read, verify and return PCB version"
+  "Read, verify and return PCB version, nil on no reply"
   []
-  (let [rawread    (.USBSID_rwconfigcommand
-                    @@#'usbsid.driver/drv-atom
-                    (bit-and (.get usbsid.Config$Cfg/US_PCB_VERSION) 0xff)
-                    (int 64)
-                    (into-array Byte [(byte 0)]))
-        rawversion (java.util.Arrays/copyOfRange rawread 2 (+ 2 (Byte/toUnsignedInt (aget rawread 1))))]
-    (if (= (aget rawread 0) (.get usbsid.Config$Cfg/US_PCB_VERSION))
-      (String. rawversion)
-      "0.0-ERROR")))
+  (read-version "Read PCB version" (.get Config$Cfg/US_PCB_VERSION) "0.0-ERROR"))
 
 (defn- do-read-fwversion
-  "Read, verify and return FW version"
+  "Read, verify and return FW version, nil on no reply"
   []
-  (let [rawread    (.USBSID_rwconfigcommand
-                    @drv-atom
-                    (bit-and (.get Config$Cfg/USBSID_VERSION) 0xff)
-                    (int 64)
-                    (into-array Byte [(byte 0)]))
-        rawversion (java.util.Arrays/copyOfRange rawread 2 (+ 2 (Byte/toUnsignedInt (aget rawread 1))))]
-    (if (= (aget rawread 0) (.get usbsid.Config$Cfg/USBSID_VERSION))
-      (String. rawversion)
-      "0.0.0-ERROR")))
-
+  (read-version "Read FW version" (.get Config$Cfg/USBSID_VERSION) "0.0.0-ERROR"))
 
 ;;; Public driver API
 
 (defn connected? [] (USBSIDDevice/isOpen))
 
 (defn read-config-command
-  "Read from USBSID config after a write config command"
+  "Read from USBSID config after a write config command. Return nil on a
+  timeout or a failed transfer."
   [cmd & {:keys [a b c d]
           :or   {a 0 b 0 c 0 d 0}}]
   (let [result (.USBSID_rwconfigcommand
@@ -541,6 +544,14 @@
             (state/log! "Configuration loaded."))
           (state/log! "Read config: invalid response after retries"))))))
 
+;; Public for tests.
+(defn config-read-ready?
+  "True when the firmware version string is valid and maps to a known
+   firmware line. Gate the config read on this to pick a parser."
+  [fw]
+  (boolean (and (valid-fw-version? fw)
+                (not= :unknown (state/fw-version->line fw)))))
+
 (defn connect!
   "Connect to USBSID-Pico"
   []
@@ -556,14 +567,21 @@
             elapsed (- (System/currentTimeMillis) t0)
             _       (state/log! (format "USBSID_init returned %d in %dms" result elapsed))]
         (if (zero? result)
-          (let [fw  (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50)
+          (let [fw  (let [f (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50)]
+                      (if (valid-fw-version? f)
+                        f
+                        (do (Thread/sleep 250) ; board may still be settling, retry once
+                            (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50))))
                 pcb (read-with-retry #(do-read-pcbversion) valid-pcb-version? 3 50)]
             (state/set-connection! :connected fw pcb)
-            (state/log! (format "Connected! FW: v%s PCB: v%s" fw pcb))
+            (state/log! (format "Connected! FW: v%s PCB: v%s"
+                                (or fw "unknown") (or pcb "unknown")))
             (when (= (current-fw-line) :legacy)
               (state/log!
                "Legacy firmware mode (v0.5/v0.6) - flipped / mixed / socket_change_detect / preset_auto_detect controls disabled"))
-            @(read-config!))
+            (if (config-read-ready? fw)
+              @(read-config!)
+              (state/log! "Config read skipped: firmware version unknown")))
           (do (state/set-connection! :disconnected nil nil)
               (state/log! "Connection failed - device not found")))))))
 
@@ -579,45 +597,72 @@
       (reset! drv-atom nil)
       (state/log! "Disconnected."))))
 
+(defn single-config-item
+  "Build the one-item config map for `path`/`value`. Merge the paired state
+   from `current` where one SET_CONFIG command carries two settings: FMOpl
+   (enabled + sidno) and clock (rate + lock)."
+  [current path value]
+  (let [cfgitem (cond-> {}
+                  (= (count path) 1)
+                  (assoc (first path) value)
+                  (= (count path) 2)
+                  (assoc-in [(first path) (second path)] value)
+                  (= (count path) 3)
+                  (assoc-in [(first path) (second path) (last path)] value)
+                  :always
+                  (assoc :singles true))]
+    (cond-> cfgitem
+      (= :fmopl (first path))
+      (update :fmopl #(merge (get current :fmopl) %))
+      (#{[:clock-rate] [:lock-clockrate]} path)
+      (merge (into {} (remove (comp nil? val))
+                   (select-keys current [:clock-rate :lock-clockrate]))
+             cfgitem))))
+
+(defn fmopl-write-plan
+  "Decide the command plan for a single write of `path`/`value` against
+   `current` config. Return {:send? bool :reread? bool :warn str-or-nil}.
+   An FMOpl enable without SID number 1-4 is not sent (firmware would clear
+   every FMOpl assignment). Any sent FMOpl write re-reads the board config."
+  [current path value]
+  (if (= :fmopl (first path))
+    (let [fmopl   (:fmopl (single-config-item current path value))
+          sidno   (:sidno fmopl)
+          refuse? (and (true? (:enabled fmopl))
+                       (not (and (integer? sidno) (<= 1 sidno 4))))]
+      {:send?   (not refuse?)
+       :reread? (not refuse?)
+       :warn    (when refuse? "FMOpl needs a SID number 1-4")})
+    {:send? true :reread? false :warn nil}))
+
 (defn set-config!
   "Set (write) a single config item directly on change fw v0.7+ only"
   [path value]
   (with-driver "Set config"
     (fn []
-      (let [cfgitem         (cond-> {}
-                              (= (count path) 1)
-                              (assoc (first path) value)
-                              (= (count path) 2)
-                              (assoc-in [(first path)
-                                         (second path)]
-                                        value)
-                              (= (count path) 3)
-                              (assoc-in [(first path)
-                                         (second path)
-                                         (last path)]
-                                        value)
-                              :always
-                              (assoc :singles true))
-            ; One FMOpl command carries enabled + sidno, merge the current state
-            cfgitem         (cond-> cfgitem
-                              (= :fmopl (first path))
-                              (update :fmopl #(merge (get-in @state/*state [:config :fmopl]) %)))
+      (let [current         (get @state/*state :config)
+            plan            (fmopl-write-plan current path value)
+            cfgitem         (single-config-item current path value)
             commandlocation (get config-path->command-id path)
             cfgvec          (when (integer? commandlocation)
                               (config->commands* :v0_7 cfgitem))
             [a b c]         (when (integer? commandlocation)
                               (nth cfgvec commandlocation))]
-
-        (when (and (integer? commandlocation)
+        (when-let [w (:warn plan)]
+          (state/log! (str "Warning: " w)))
+        (when (and (:send? plan)
+                   (integer? commandlocation)
                    (seq (filter-supported-commands
                          (get-in @state/*state [:connection :fw-version])
                          [[a b c]])))
-         (try
-          (state/log! (str "Set configuration item: " (dissoc cfgitem :singles)))
-          (set-cfg {:a a :b b :c c})
-          (catch Exception e
-            (state/log! (format "send-config! error [0x%X 0x%X 0x%X]: %s" a b c (.getMessage e)))
-            (throw e))))))))
+          (try
+            (state/log! (str "Set configuration item: " (dissoc cfgitem :singles)))
+            (set-cfg {:a a :b b :c c})
+            (catch Exception e
+              (state/log! (format "send-config! error [0x%X 0x%X 0x%X]: %s" a b c (.getMessage e)))
+              (throw e)))
+          (when (:reread? plan)
+            @(read-config!)))))))
 
 (defn write-config!
   "Write the current configuration to USBSID-Pico"

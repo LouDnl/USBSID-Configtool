@@ -61,15 +61,22 @@
     (catch Exception e
       (severe (str "Exception during dev/refresh-app: " (.getMessage e)) e))))
 
+(defn config-change-plan
+  "Ordered steps for one config change, given the `:connection` map.
+   Always update UI state first. Add the board write after it only for a
+   connected v0.7+ board: a re-read after the write wins over the UI value."
+  [connection path value]
+  (cond-> [[:state path value]]
+    (and (not= path [:last-preset])
+         (not (#{:unknown :legacy} (:fw-line connection)))
+         (= (:status connection) :connected))
+    (conj [:driver path value])))
+
 (defmethod handle :config-changed [{:keys [path value]}]
-  (when
-   (and
-    (not= path [:last-preset])
-    (not= (get-in @state/*state [:connection :fw-line]) :unknown)
-    (not= (get-in @state/*state [:connection :fw-line]) :legacy)
-    (= (get-in @state/*state [:connection :status]) :connected))
-    (driver/set-config! path value))
-  (state/set-config-value! path value))
+  (doseq [[step p v] (config-change-plan (:connection @state/*state) path value)]
+    (case step
+      :state  (state/set-config-value! p v)
+      :driver (driver/set-config! p v))))
 
 (defmethod handle :set-clock-link [{:keys [value]}]
   (if (driver/connected?)
