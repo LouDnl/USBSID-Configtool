@@ -33,11 +33,16 @@
 !scripts
 !src
 !src/usbsid
+!src/usbsid/midi
 !src/usbsid/sid
 !src/usbsid/ui
 !src/usbsid/ui/sections
 !test
 !test/usbsid
+!test/usbsid/midi
+!test/usbsid/sid
+!test/usbsid/ui
+!test/usbsid/ui/sections
 
 # Except these paths and contents
 !.github/workflows/ci-tagged-build-or-release.yml
