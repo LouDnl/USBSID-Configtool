@@ -177,7 +177,8 @@
    {:key :redipsid :label "RedipSID" :id 6}
    {:key :pdsid    :label "PDSID"    :id 7}
    {:key :backsid  :label "BackSID"  :id 8}
-   {:key :sidemu   :label "SIDEmu"   :id 9}])
+   {:key :sidemu   :label "SIDEmu"   :id 9}
+   {:key :tesid    :label "TESID"    :id 10}])
 
 (def chip-type-by-id
   (into {} (map (fn [c] [(:id c) c]) chip-types)))

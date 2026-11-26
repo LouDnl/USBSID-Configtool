@@ -345,7 +345,7 @@
 (deftest clone-chips-match-config-model
   (let [keys (set (map :key cm/chip-types))]
     (is (every? keys bus/clone-chips))
-    (is (= #{:real :unknown :redipsid} (apply disj keys bus/clone-chips)))))
+    (is (= #{:real :unknown :redipsid :tesid} (apply disj keys bus/clone-chips)))))
 
 (def clone-ok {:chiptype :fpgasid :need-confirmation false :mirrored false})
 
