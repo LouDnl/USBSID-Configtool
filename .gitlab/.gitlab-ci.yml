@@ -154,8 +154,10 @@ test:linux:
     - .clojure_linux
     - .rules_all
   stage: test
+  variables:
+    NO_AT_BRIDGE: "1"
   script:
-    - clojure -T:build test
+    - xvfb-run -a clojure -T:build test
 
 # Full CI pipeline: tests + uberjar + launcher scripts
 ci:linux:
