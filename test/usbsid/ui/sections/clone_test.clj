@@ -36,6 +36,7 @@
 (ns usbsid.ui.sections.clone-test
   "Clone chip section shell: pure helpers and the section description"
   (:require
+   [clojure.string :as string]
    [clojure.test :refer [deftest is testing]]
    [usbsid.ui.sections.clone :as c]))
 
@@ -221,7 +222,7 @@
 
 (deftest sync-result-lines
   (let [t (c/sync-results-text {:statuses [0 0xFF 3 0xFF]})
-        lines (clojure.string/split-lines t)]
+        lines (string/split-lines t)]
     (is (= 4 (count lines)))
     (is (= "Socket 1 SID 1: Applied and verified" (first lines)))
     (is (= "Socket 1 SID 2: Not selected" (second lines)))

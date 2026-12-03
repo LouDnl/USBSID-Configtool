@@ -34,7 +34,7 @@
 # include the source code for the parts of those libraries used as well as
 # that of the covered work.
 
-# Override the stock org.usb4java:libusb4java:1.3.0 win32 native-lib jars in the
+# Override stock org.usb4java:libusb4java:1.3.0 win32 native-lib jars in the
 # local Maven repo with patched ones that bundle a modern libusb core.
 #
 # Why: the win32-x86-64/win32-x86 jars on Maven Central bundle a statically-linked
@@ -45,7 +45,7 @@
 # a modern system libusb (1.0.26/1.0.27) claim it fine.
 #
 # The patched jars in assets/lib/ contain a rebuilt libusb4java.dll linked
-# against a modern libusb core. This script drops them into ~/.m2 with the exact
+# against a modern libusb core. This script drops them into ~/.m2 with exact
 # artifact filenames Maven/tools.deps expect, so they're picked up instead of the
 # stock Central copies.
 #

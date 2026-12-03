@@ -226,7 +226,8 @@
     (let [d (arm-view :arm2sid)]
       (is (every? (set (texts d))
                   ["EMULATION AND ADDRESS MAP" "Emulation mode" "SID" "Socket"
-                   "map0 $D400" "SID L" "map1 $D420" "None"]))
+                   "SID/1 (map0)" "SID L" "SID/2 (map4)" "None"]))
+      (is (not-any? #{"map0 $D400" "map1 $D420"} (texts d)))
       (testing "socket shows no SID on $D420, the note names the stored value"
         (is (not-any? #{"SID R"} (texts d)))
         (is (some #{(str "Note: the chip stores map1=sid-r, the values above are the "
@@ -332,20 +333,27 @@
   (is (nil? (ui :values)))
   (is (= "SID 1 read failed: The bus is busy" (ui :msg))))
 
-(deftest unexplained-filter-state-has-no-control-and-no-write
+(deftest filter-outside-range-has-a-repair-control
   (setup! :armsid)
   (state/clone-ui-assoc! :socket-one
                          :values {:raw {1 {:type 0x36 :p 0x05 :q 0 :major 2 :minor 0}}})
   (let [d     (s-armsid/settings-view {:chip-key :armsid :socket-key :socket-one
                                        :entry (ui)})
         items (set (keep (comp :item :on-value-changed) (nodes d)))]
-    (is (= #{:strength-6581 :central-8580 :lowest-8580} items))
-    (is (some #{"unknown"} (texts d)))
+    (is (= #{:strength-6581 :lowest-6581 :central-8580 :lowest-8580} items))
+    (is (nil? (some #(when (= :lowest-6581 (:item (:on-value-changed %)))
+                       (:value %))
+                    (nodes d))))
     (is (some #{(str "Note: SID 1 6581 lowest filter freq stores nibble $5 (signed +5) "
                      "outside its range -1..+1, the vendor configurator shows 215 Hz")}
               (texts d))))
-  (is (re-find #"not understood"
-               (:error (arm-plan/try-write-plan {:p 0x05 :q 0} {:strength-6581 1})))))
+  (testing "another change alone stays refused"
+    (is (re-find #"not understood"
+                 (:error (arm-plan/try-write-plan {:p 0x05 :q 0}
+                                                  {:strength-6581 1})))))
+  (testing "a value for the item itself builds a plan"
+    (is (nil? (:error (arm-plan/try-write-plan {:p 0x05 :q 0}
+                                               {:lowest-6581 1}))))))
 
 ;;; SIDEmu
 
@@ -404,7 +412,7 @@
     (is (= [[0x1D 0x50] [0x1E 0x44] [0x1D 0x00]] @(:writes sim))))
   (is (= "PDsid read." (ui :msg)))
   (let [d (s-pdsid/settings-view {:chip-key :pdsid :socket-key :socket-one :entry (ui)})]
-    (is (every? (set (texts d)) ["8580" "$91"]))
+    (is (every? (set (texts d)) ["8580" "$91 145"]))
     (is (nil? (button d "APPLY LIVE")))
     (is (button d "READ"))))
 

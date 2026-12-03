@@ -40,6 +40,7 @@
    [usbsid.driver :as driver]
    [usbsid.events :as events]
    [usbsid.logging :as logging]
+   [usbsid.monitor :as monitor]
    [usbsid.state :as state]
    [usbsid.ui.css :as css]
    [usbsid.ui.main :as ui]
@@ -58,6 +59,8 @@
   {:fx/type        ui/root-view
    :connection     (:connection s)
    :config         (:config s)
+   :boards         (:boards s)
+   :reconnect      (:reconnect s)
    :active-section (:active-section s)
    :log            (:log s)
    :dirty          (:dirty s)
@@ -85,6 +88,9 @@
   (Platform/setImplicitExit false)
   (reset! renderer (new-renderer))
   (fx/mount-renderer state/*state @renderer)
+  (driver/refresh-boards!) ; preselect the last board
+  (driver/reset-link-monitor!)
+  (monitor/start! #'driver/link-tick! driver/tick-ms)
   (Platform/runLater
    (fn []
      (win-prefs/set-window-state))))
@@ -92,6 +98,9 @@
 (defn stop-app
   "Stop the application"
   []
+  (monitor/stop!)
+  ; drop a pending reconnect: a running attempt closes its board
+  (driver/reset-link-monitor!)
   (when (driver/connected?)
     (driver/disconnect!)
     (logging/fine "Driver disconnected"))

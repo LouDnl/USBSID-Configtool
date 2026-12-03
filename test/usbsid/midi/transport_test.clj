@@ -32,7 +32,7 @@
 ;; Corresponding Source for a non-source form of such a combination shall
 
 (ns usbsid.midi.transport-test
-  "Tests for the SysEx transport on the fake and on stub MIDI devices"
+  "Tests for SysEx transport on the fake and on stub MIDI devices"
   (:require
    [clojure.test :refer [deftest is testing]]
    [usbsid.midi.sysex :as sx]
@@ -136,7 +136,7 @@
 (defn- stub-device
   "Build a MidiDevice stub. :rx and :tx are max receivers/transmitters,
   :on-open runs on open, :on-send gets each message sent to its receiver,
-  :tx-box is an atom receiving the Receiver set on the transmitter."
+  :tx-box is an atom receiving a Receiver set on the transmitter."
   [{:keys [rx tx on-open on-send tx-box open?] :or {rx 0 tx 0}}]
   (let [state (atom (boolean open?))]
     (reify MidiDevice
@@ -147,7 +147,7 @@
       (getMaxTransmitters [_] tx)
       (getReceiver [_]
         (reify Receiver
-          (send [_ m ts] (when on-send (on-send m)))
+          (send [_ m _ts] (when on-send (on-send m)))
           (close [_])))
       (getTransmitter [_]
         (reify Transmitter

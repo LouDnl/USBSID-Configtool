@@ -99,7 +99,7 @@
 (defn parse-netcfg
   "Parse a READ_NETCFG reply into a map, or nil when the reply is invalid.
    Keys: :ssid :hostname :port :wifi :nsd :bt-nsd :discovery :usbnet-ip-mode.
-   The port is little-endian on the read side. The PSK is never returned."
+   Port is little-endian on the read side. The PSK is never returned."
   [^bytes b]
   (when (valid-netcfg? b)
     (let [flags (u8 b 61)]
@@ -169,7 +169,7 @@
 
 (defn- string-frame
   "Frame [cmd len bytes...]. Throw ex-info on a too long value or a NUL
-   byte. The message never holds the value."
+   byte. A message never holds the value."
   [cmd field limit s]
   (let [bs (utf8-bytes (or s ""))]
     (when (> (count bs) limit)

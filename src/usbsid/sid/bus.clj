@@ -342,7 +342,7 @@
   The EXIT block always runs once any step was sent.
   Return `{:ok bool :reads [..] :by-tag {tag v}}`, plus `:error` (string)
   and `:stage` (`:enter` `:body` `:exit` `:setup`) on failure, and
-  `:exit-errors` when the EXIT block failed as well. A call from the thread
+  `:exit-errors` when the EXIT block failed as well. A call from a thread
   that holds the lock returns `{:ok false :error :busy}`."
   ([io plan] (run-plan! io plan {}))
   ([io plan opts]

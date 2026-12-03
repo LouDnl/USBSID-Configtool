@@ -16,9 +16,9 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
-  DRIVERVER: "1.2.3"
-  DRIVERJAR: usbsid-usb-driver-library-java-1.2.3.jar
-  DRIVERPOM: usbsid-usb-driver-library-java-1.2.3.pom
+  DRIVERVER: "1.3.0"
+  DRIVERJAR: usbsid-usb-driver-library-java-1.3.0.jar
+  DRIVERPOM: usbsid-usb-driver-library-java-1.3.0.pom
 
 jobs:
 
@@ -217,8 +217,8 @@ jobs:
           github-token: ''
           cli: ${{ needs.clojure-version.outputs.cli }}
 
-      # On Windows setup-clojure downloads the MSI with `gh release download`,
-      # which needs the GitHub CLI and a GitHub token (GitHub's image has both,
+      # On Windows setup-clojure downloads its MSI with `gh release download`,
+      # which needs GitHub CLI and a GitHub token (GitHub's image has both,
       # this runner neither). Same MSI and install folder, fetched anonymously.
       - name: Install Clojure CLI (Windows)
         if: runner.os == 'Windows'
@@ -268,15 +268,15 @@ jobs:
 
       # Build uber LOCALLY on each platform runner so build.clj's host-jfx-alias
       # picks the matching mac classifier ($mac or $mac-aarch64) per host arch.
-      # Using the shared Ubuntu-built uber from the `ci` job would never pull in
+      # Using a shared Ubuntu-built uber from the `ci` job would never pull in
       # mac dylibs → JavaFX prism libs missing from .app → "no suitable pipeline".
       - name: Build uber locally (per-platform JavaFX classifier)
         shell: bash
         run: clojure -T:build uber
 
       # AppImage: update information on v* tags only (d* prereleases would
-      # otherwise offer the older stable release as an update), signed when
-      # the APPIMAGE_SIGN_* secrets exist
+      # otherwise offer an older stable release as an update), signed when
+      # all APPIMAGE_SIGN_* secrets exist
       - name: Build platform package
         shell: bash
         env:
@@ -293,7 +293,7 @@ jobs:
             fi
             if [[ "${{ matrix.platform }}" == linux-appimage-aarch64 ]]; then
               # Gitea's arm64 runner is x86_64 + qemu-user. An AppImage stores
-              # its "AI\x02" marker in ELF header bytes 8-10, which the qemu
+              # its "AI\x02" marker in ELF header bytes 8-10, which a qemu
               # binfmt mask compares, so the kernel refuses it ("Exec format
               # error"). Pre-fetch appimagetool to the path build-appimage.sh
               # uses and blank those 3 bytes (it then runs extracted).
@@ -347,7 +347,7 @@ jobs:
     needs: [ci, package]
     steps:
       # Same policy as the GitHub workflow, through Gitea's API: drafts left by
-      # failed builds go; of the prereleases, the 10 newest stay, older ones go
+      # failed builds go; of all prereleases, the 10 newest stay, older ones go
       # once they are more than 30 days old.
       - name: Cleanup previous prereleases
         env:
@@ -422,7 +422,7 @@ jobs:
           PRERELEASE: "true"
         run: |
           # Gitea's release API (the GitHub workflow uses a GitHub-only action).
-          # Re-runs reuse the release of this tag and replace assets of the same name.
+          # Re-runs reuse this tag's release and replace assets of the same name.
           set -euo pipefail
           auth=(-H "Authorization: token $TOKEN")
           id=$(curl -fsS "${auth[@]}" "$API/releases/tags/$TAG" 2>/dev/null \
@@ -486,7 +486,7 @@ jobs:
           PRERELEASE: "false"
         run: |
           # Gitea's release API (the GitHub workflow uses a GitHub-only action).
-          # Re-runs reuse the release of this tag and replace assets of the same name.
+          # Re-runs reuse this tag's release and replace assets of the same name.
           set -euo pipefail
           auth=(-H "Authorization: token $TOKEN")
           id=$(curl -fsS "${auth[@]}" "$API/releases/tags/$TAG" 2>/dev/null \

@@ -89,7 +89,7 @@
   [[:w 0x1B index 6] [:ms 33] [:r 0x1F 6 tag]])
 
 (defn read-plan
-  "Return the plan that reads the filter type four times (tags `[:filter n]`)
+  "Return a plan that reads filter type four times (tags `[:filter n]`)
   and the version and hardware bytes (tags `:major` `:minor` `:patch` `:hw`)."
   []
   (checked

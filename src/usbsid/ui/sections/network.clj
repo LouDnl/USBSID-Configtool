@@ -45,7 +45,7 @@
 ;;; Pure helpers
 
 (defn nav-visible?
-  "True when the NETWORK nav item is shown: the board reports network
+  "True when the NETWORK nav item is shown: a board reports network
    support."
   [connection]
   (model/supports? connection :net))
@@ -76,7 +76,7 @@
 
 (defn board->form
   "Staged form map for a board map from `usbsid.net/parse-netcfg`. The PSK
-   is never part of it. The port is kept as text for the text field."
+   is never part of it. Its port is kept as text for the text field."
   [board]
   {:ssid      (:ssid board)
    :hostname  (:hostname board)
@@ -92,7 +92,7 @@
     (Long/parseLong (string/trim text))))
 
 (defn staged->form
-  "Build the `usbsid.net/apply-plan` form from the staged UI form and the
+  "Build a `usbsid.net/apply-plan` form from the staged UI form and
    PSK text. Return {:form f :errors e}. The PSK is part of :form only when
    not blank. Messages in :errors never hold a value."
   [ui-form psk]
@@ -106,14 +106,14 @@
      :errors (merge (net/form-errors form) port-e)}))
 
 (defn wifi-change?
-  "True when a plan holds a frame for the SSID, the PSK or the WiFi enable."
+  "True when a plan holds a frame for SSID, PSK or WiFi enable."
   [plan]
   (boolean (some #(contains? #{net/cmd-set-ssid net/cmd-set-psk net/cmd-wifi-enable}
                              (first %))
                  plan)))
 
 (defn apply-decision
-  "Decide an APPLY from the board map, the staged UI form and the PSK text.
+  "Decide an APPLY from board map, staged UI form and PSK text.
    Return {:errors m} for invalid input, else {:labels v :confirm? b
    :empty? b}. Labels hold no values. The plan itself is not returned."
   [board ui-form psk]
@@ -233,7 +233,7 @@
                               :disabled off?))))
 
 (defn- psk-row
-  "Write-only PSK row. The field has no :text prop: the control owns the
+  "Write-only PSK row. Its field has no :text prop: its control owns the
    value. A blocked section shows a disabled text field instead, which
    replaces the node and drops any typed value."
   [off? errors]
@@ -272,7 +272,7 @@
                                         "n/a")))])))
 
 (defn network-section
-  "Network controls from the connection, the staged :net-ui map and the
+  "Network controls from a connection, staged :net-ui map and
    board map (state :net)."
   [{:keys [connection net-ui net hover-popup]}]
   (let [reason (net-reason connection)

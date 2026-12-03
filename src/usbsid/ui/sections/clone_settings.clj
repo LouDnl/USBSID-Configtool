@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.clone-settings
-  "Setting rows of a clone chip driven by an item table, for the
+  "Setting rows of a clone chip driven by an item table, for a
   `:settings-view` slot of the clone shell. Read state data only, no device
   I/O."
   (:require
@@ -48,10 +48,11 @@
 
 (defn- item-row
   "Return the row of one setting of SID `sid`: a label, combo or slider. A
-  value the chip state does not explain gets no control. A combo offers the
-  labels inside the item range, an int outside it is shown only."
+  value the chip state does not explain gets no control, a `:repair` item gets
+  an empty combo. A combo offers labels inside the item range, an int
+  outside it is shown only."
   [table {:keys [chip-key socket-key sid busy? values staged]}
-   {:keys [id label kind labels ro] [lo hi] :range}]
+   {:keys [id label kind labels ro repair] [lo hi] :range}]
   (let [current (get values id)
         wish    (get staged id)
         changed (and (some? wish) (not= wish current))
@@ -60,7 +61,9 @@
         ev      {:event/type :clone-settings-stage :section chip-key
                  :socket socket-key :sid sid :item id}]
     (cond
-      (or ro (nil? current) (and (= :int kind) (not (<= lo current hi))))
+      (or ro
+          (and (nil? current) (not repair))
+          (and (= :int kind) (not (<= lo current hi))))
       (value-row title (items/value-label table id current))
 
       (= :enum kind)
@@ -96,7 +99,7 @@
                      (or busy? (empty? (:staged entry))) "c64-button")))}))
 
 (defn settings-view
-  "Return the settings node of the clone shell for `ctx`, the map of the
+  "Return a settings node of a clone shell for `ctx`, a map of the
   `:settings-view` slot. `layout` holds `:items`, `:values-fn` (register
   image to value map), `:intro`, `:read-hover`, `:apply-hover` and
   `:sid-title` (fn of the SID number)."

@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.sidemu
-  "SIDEmu section: the clone shell plus the mixer and misc settings"
+  "SIDEmu section: the clone shell plus mixer and misc settings"
   (:require
    [usbsid.sid.sidemu-plan :as plan]
    [usbsid.ui.sections.clone :as s-clone]
@@ -47,7 +47,7 @@
        "the SID type row above. Changed settings carry a *."))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
+  "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`."
   [ctx]
   (settings/settings-view

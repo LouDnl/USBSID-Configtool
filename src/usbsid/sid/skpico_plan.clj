@@ -39,7 +39,7 @@
   and write plans. Pure, no driver, no JavaFX.
 
   The chip holds a profile of 64 bytes, read and written as a whole. A write
-  is applied to the chip RAM, the flash save runs through CLONE_SYNC only.
+  is applied to chip RAM, the flash save runs through CLONE_SYNC only.
   Two firmware lines exist, regular and Ultimate64, told apart by byte 11 of
   the version string. Item tables and value names differ per line.
 
@@ -107,15 +107,15 @@
      (hex :pot-filter "Paddle pot filter" 60)])))
 
 (def regular-items
-  "List the settings of the regular firmware."
+  "List settings of the regular firmware."
   (table false))
 
 (def u64-items
-  "List the settings of the Ultimate64 firmware."
+  "List settings of the Ultimate64 firmware."
   (table true))
 
 (defn items-for
-  "Return the item table of the firmware line of register image `image`, the
+  "Return item table for a firmware line of register image `image`, the
   regular one without an image."
   [image]
   (if (:u64 image) u64-items regular-items))
@@ -124,7 +124,7 @@
 ;;; Decode
 
 (defn version-text
-  "Return the version string of the version bytes `version`, ending at the first
+  "Return version string of version bytes `version`, ending at the first
   byte outside `$21`..`$7E`, \"unknown\" when empty."
   [version]
   (let [s (apply str (map char (take-while #(<= 0x21 % 0x7E) version)))]
@@ -170,9 +170,9 @@
 
 (defn check-plan
   "Return a refusal message when `plan` could leave the SKPico whitelist, else
-  nil. `$1f` takes the enter value in ENTER and the leave value in EXIT, `$1e`
-  one profile select after any version selects, `$1d` the extend value before
-  the select and after it 64 profile bytes below `$FA` followed by the apply."
+  nil. `$1f` takes the enter value in ENTER and a leave value in EXIT, `$1e`
+  one profile select after any version selects, `$1d` its extend value before
+  a select and after it 64 profile bytes below `$FA` followed by an apply."
   [{:keys [enter body exit]}]
   (if-not (contains? #{exit-steps apply-exit-steps} (vec exit))
     "refused: the plan has no exit block"
@@ -223,8 +223,8 @@
 ;;; Read
 
 (defn read-plan
-  "Return the plan that reads the version string (tags `[:ver n]`, with the
-  identity check) and the profile (tags `[:cfg n]`)."
+  "Return a plan that reads version string (tags `[:ver n]`, with the
+  identity check) and profile (tags `[:cfg n]`)."
   []
   (checked
    {:enter (vec (concat
@@ -275,7 +275,7 @@
             (cfg 0) (cfg 8))))
 
 (defn- new-profile
-  "Return the profile of `image` with the items `wishes` ({item-id value})
+  "Return profile of `image` with items `wishes` ({item-id value})
   replaced. Throw a refusal for anything not allowed."
   [{:keys [cfg u64] :as image} wishes]
   (let [table (items-for image)
@@ -287,8 +287,8 @@
             wishes)))
 
 (defn write-plan
-  "Return the plan that writes the whole profile of `image`, the freshly read
-  register image, with the items `wishes` ({item-id value}) replaced, and
+  "Return a plan that writes a whole profile of `image`, the freshly read
+  register image, with items `wishes` ({item-id value}) replaced, and
   applies it. Throw `ex-info` (`:refused true`) for anything not allowed."
   [image wishes]
   (let [cfg (new-profile image wishes)]
@@ -313,7 +313,7 @@
        (catch clojure.lang.ExceptionInfo e {:error (ex-message e)})))
 
 (defn verify-write
-  "Compare the register image `after`, read after a write, with the changed
+  "Compare register image `after`, read after a write, with the changed
   bytes `want`. Other bytes are not compared, the board rewrites some of them.
   Return `{:ok bool :after after :mismatches [text ...]}`."
   [after want]
@@ -347,7 +347,7 @@
        "none, writes for SID 2 likely reach SID 1."))
 
 (defn warnings
-  "Return the warning texts of register image `image` with the staged items
+  "Return warning texts of register image `image` with the staged items
   `staged` (may be nil) on a socket with dual SID `dualsid?`."
   [{:keys [cfg u64] :as image} staged dualsid?]
   (if-not image
@@ -361,8 +361,8 @@
         (and dualsid? (some #(= 3 %) types))   (conj sid2-none-text)))))
 
 (defn write-notes
-  "Return the warning texts to report after writing the items `wishes`, with
-  `after` the register image read back (nil when unknown)."
+  "Return warning texts to report after writing items `wishes`, with
+  `after` as register image read back (nil when unknown)."
   [after wishes dualsid?]
   (vec (concat (when (contains? wishes :sid2-mode) [profile-type-text])
                (warnings after nil dualsid?))))

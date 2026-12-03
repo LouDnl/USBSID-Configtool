@@ -14,7 +14,7 @@
            12 5, 58 7, 60 15}))
 
 (defn- raw-version
-  "Return the 32 version bytes as the chip sends them."
+  "Return 32 version bytes as the chip sends them."
   [u64?]
   (let [text (str "SKpico0.30/" (if u64? "UDAC64" "DAC64"))
         bs   (vec (take 32 (concat (map int text) (repeat 0))))]

@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.pdsid
-  "PDsid section: the clone shell plus the read only chip values"
+  "PDsid section: the clone shell plus read only chip values"
   (:require
    [usbsid.sid.pdsid-plan :as plan]
    [usbsid.ui.sections.clone :as s-clone]
@@ -46,7 +46,7 @@
        "row above. The values below are read only."))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
+  "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`."
   [ctx]
   (settings/settings-view

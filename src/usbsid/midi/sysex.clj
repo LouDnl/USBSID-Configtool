@@ -85,7 +85,7 @@
   "Return nil for a legal SET or a keyword naming the refusal:
   :bad-id (not 0-63), :fixed-id (52-63), :reserved-number (117-119),
   :bad-number, :duplicate. A nil number unassigns the id. The three-argument
-  form also checks the number against the other ids of the current map
+  form also checks a number against all other ids of a current map
   (vector or map, id -> number or nil)."
   ([id number]
    (cond
@@ -198,7 +198,7 @@
                    (range remap-count))})
 
 (defn preset->ccmap
-  "Validate a preset map and return {:plan {id number}} with the assigned
+  "Validate a preset map and return {:plan {id number}} with assigned
   ids only, or {:error kw :name s} for the first fault. Errors:
   :not-a-preset, :unknown-name, :illegal-number, :duplicate."
   [preset]

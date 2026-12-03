@@ -350,8 +350,14 @@
                              :-fx-padding          "3px 4px 3px 4px"
                              :-fx-shape            "\"M 0 0 h 7 l -3.5 4 z\""}}
 
+    ;; Board picker width, both classes: outranks .c64-combo-box
+    ".c64-combo-box.c64-combo-box-board"
+    {:-fx-pref-width "240px"
+     :-fx-max-width  "300px"
+     " .list-cell"   {:-fx-font-size "11px"}}
+
     ;; Popup lives in its own PopupControl scene, must be top-level selector.
-    ;; .combo-box-popup is the style class JavaFX always applies to the popup root.
+    ;; .combo-box-popup is a style class that JavaFX always applies to the popup root.
     ".combo-box-popup"
     {" .list-view"            {:-fx-background-color  "#3A2E80"
                                :-fx-border-color      "#8888FF"

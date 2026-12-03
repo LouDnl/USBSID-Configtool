@@ -80,7 +80,7 @@
           :else (str v))))
 
 (defn changed-set
-  "Return {item-id value} of the writable entries of `staged` that differ
+  "Return {item-id value} of writable entries of `staged` that differ
   from the value map `values`."
   [items staged values]
   (into {} (filter (fn [[id v]]
@@ -88,7 +88,7 @@
         staged))
 
 (defn pending
-  "Return {sid {item-id value}} of the `staged` values ({sid {item-id
+  "Return {sid {item-id value}} of `staged` values ({sid {item-id
   value}}) that differ from the register images `raws` ({sid image}), decoded
   by `values-fn`. A SID without an image or without a change is left out."
   [items values-fn staged raws]

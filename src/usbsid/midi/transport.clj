@@ -129,7 +129,7 @@
     (bytes->ints (.getMessage m))))
 
 (defn- make-collector
-  "Return [receiver queue]. The receiver reassembles sysex replies and
+  "Return [receiver queue]. A receiver reassembles sysex replies and
   offers each complete frame to the queue."
   []
   (let [queue (LinkedBlockingQueue.)
@@ -212,7 +212,7 @@
 ;;; javax.sound.midi implementation
 
 (defn system-devices
-  "Return the MIDI devices of the JDK as maps of :name :description
+  "Return MIDI devices of the JDK as maps of :name :description
   :vendor :device. Devices that fail to instantiate are skipped."
   []
   (into []
@@ -336,7 +336,7 @@
 ;;; Fake implementation
 
 (defn- script-replies
-  "Return the message chunks the script gives for a frame. A script is a
+  "Return message chunks that a script gives for a frame. A script is a
   map (frame -> chunks) or a function (frame -> chunks). Chunks is a
   vector of message vectors, each fed as one SysEx message."
   [script frame]
@@ -371,7 +371,7 @@
   message chunks, nil for no reply), :ports (default one USBSID port),
   :open-state (default :open, or :busy/:missing/:unavailable to refuse)
   and :pace-ms (default 20). Chunks pass through the same reassembly
-  as the JDK implementation."
+  as in a JDK implementation."
   ([] (fake-transport {}))
   ([{:keys [script ports open-state pace-ms]
      :or {pace-ms default-pace-ms

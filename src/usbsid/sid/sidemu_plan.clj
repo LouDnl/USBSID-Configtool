@@ -39,10 +39,10 @@
   write plans. Pure, no driver, no JavaFX.
 
   Config mode turns `$1e` into an offset select and `$1f` into its data, with
-  38 bus cycles after every access. Every plan checks the identity and ends
-  with the leave sequence. Writes reach the offsets `$00` (bits 3..7), `$01`
-  (bits 0..1) and `$08` only: the model changes through CLONE_SET_SIDTYPE,
-  the flash save runs through CLONE_SYNC. Of the custom models only the flags
+  38 bus cycles after every access. Every plan checks identity and ends
+  with the leave sequence. Writes reach offsets `$00` (bits 3..7), `$01`
+  (bits 0..1) and `$08` only: a model changes through CLONE_SET_SIDTYPE,
+  the flash save runs through CLONE_SYNC. Of all custom models only the flags
   are read."
   (:require
    [usbsid.sid.items :as items]))
@@ -58,8 +58,8 @@
   {:id id :label label :kind :hex :off off :mask 0xFF :shift 0 :ro true})
 
 (def items
-  "List the settings. `:off` is the config offset, `:mask` and `:shift` give
-  the bits of the item, `:wide` marks a 16 bit value in two offsets."
+  "List all settings. `:off` is the config offset, `:mask` and `:shift` give
+  bits of an item, `:wide` marks a 16 bit value in two offsets."
   [{:id :model :label "SID model" :kind :enum :range [0 7]
     :labels ["R2" "R3" "R4" "R4AR" "R5" "Custom 1" "Custom 2" "Custom 3"]
     :off 0x00 :mask 0x07 :shift 0 :ro true}
@@ -179,7 +179,7 @@
 ;;; Read
 
 (defn read-plan
-  "Return the plan that reads the offsets `$00`..`$08` (tags `[:off n]`)."
+  "Return a plan that reads offsets `$00`..`$08` (tags `[:off n]`)."
   []
   (checked {:enter enter-steps
             :body  (vec (mapcat (fn [off]
@@ -207,7 +207,7 @@
   (contains? custom-flag-offsets variant))
 
 (defn custom-flags-plan
-  "Return the plan that reads the flags of custom model `variant` (5..7, tag
+  "Return a plan that reads flags of custom model `variant` (5..7, tag
   `:custom-flags`). Throw `ex-info` (`:refused true`) for another variant."
   [variant]
   (let [off (get custom-flag-offsets variant)]
@@ -240,8 +240,8 @@
 ;;; Write
 
 (defn- planned-bytes
-  "Return a sorted {offset byte} of the offsets `wishes` touch, merged into
-  the register image `old`. Throw a refusal when an old byte is missing."
+  "Return a sorted {offset byte} of offsets that `wishes` touch, merged into
+  register image `old`. Throw a refusal when an old byte is missing."
   [old wishes]
   (reduce (fn [acc [id v]]
             (let [{:keys [off mask shift]} (items/item items id)
@@ -255,9 +255,9 @@
           wishes))
 
 (defn write-plan
-  "Return the plan that writes the items `wishes` ({item-id value}) on top of
-  the register image `old`. Per touched offset: guard the old byte with an
-  `:expect`, write the merged byte, read it back (tag `[:post offset]`).
+  "Return a plan that writes items `wishes` ({item-id value}) on top of
+  register image `old`. Per touched offset: guard its old byte with an
+  `:expect`, write a merged byte, read it back (tag `[:post offset]`).
   Throw `ex-info` (`:refused true`) for anything not allowed."
   [old wishes]
   (items/check-values! items wishes)
@@ -282,7 +282,7 @@
        (catch clojure.lang.ExceptionInfo e {:error (ex-message e)})))
 
 (defn verify-write
-  "Compare the readback in `by-tag` with the written bytes `want`. Return
+  "Compare readback in `by-tag` with the written bytes `want`. Return
   `{:ok bool :after image :mismatches [text ...]}`, `:after` being `old` with
   the bytes read back."
   [old by-tag want]

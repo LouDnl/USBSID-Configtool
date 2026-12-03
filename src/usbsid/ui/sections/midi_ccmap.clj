@@ -51,7 +51,7 @@
    {:key :patches :label "PATCHES"}])
 
 (def sysex-tabs
-  "Tabs that talk SysEx to the board and need the MIDI port open."
+  "Tabs that talk SysEx to a board and need the MIDI port open."
   #{:ccmap :patches})
 
 (def warn-ccs
@@ -69,7 +69,7 @@
     "closed"))
 
 (defn backend-choice
-  "Select the data backend for the current UI state and config."
+  "Select a data backend for the current UI state and config."
   [midi-ui config]
   (backend/select-backend
    {:cdc-ccmap?       false
@@ -77,7 +77,7 @@
     :midi-enabled?    (boolean (get-in config [:midi :enabled]))}))
 
 (defn blocked-text
-  "Reason line for the SysEx tabs, nil when the backend is usable. A port
+  "Reason line for SysEx tabs, nil when the backend is usable. A port
   problem wins over the backend reason."
   [midi-ui config]
   (let [{:keys [backend reason]} (backend-choice midi-ui config)]
@@ -108,8 +108,8 @@
       :else                        {:error :bad-number})))
 
 (defn rows
-  "Build the 52 editable row maps from the entries map (id -> number or
-  nil), the edits map (id -> text) and the row status map (id -> kw)."
+  "Build 52 editable row maps from the entries map (id -> number or
+  nil), an edits map (id -> text) and a row status map (id -> kw)."
   [entries edits row-status]
   (mapv (fn [id]
           (let [value (get entries id)
@@ -270,7 +270,7 @@
                {:dim true}))
 
 (defn ccmap-children
-  "Children of the MIDI section for the CC MAP tab."
+  "Children of the MIDI section for its CC MAP tab."
   [{:keys [midi-ui config hover-popup]}]
   (let [blocked (blocked-text midi-ui config)
         busy?   (boolean (:busy midi-ui))

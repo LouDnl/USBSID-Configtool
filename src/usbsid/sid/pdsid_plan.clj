@@ -81,7 +81,7 @@
    [:r 0x1E 6] [:expect 0x53]])
 
 (defn read-plan
-  "Return the plan that reads the type byte twice (tags `[:type n]`) and the
+  "Return a plan that reads the type byte twice (tags `[:type n]`) and
   version byte (tag `:fw`)."
   []
   (checked {:enter enter-steps
@@ -109,4 +109,4 @@
   [{:keys [type fw]}]
   (cond-> {}
     type (assoc :type (bit-and type 1))
-    fw   (assoc :fw-version (format "$%02X" fw))))
+    fw   (assoc :fw-version (format "$%02X %d" fw fw))))

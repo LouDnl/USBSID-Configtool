@@ -18,7 +18,7 @@
           pt/kinds))
 
 (defn- board
-  "Simulated board. LOAD stores (arp with the firmware clamp), DUMP replies,
+  "Simulated board. LOAD stores (arp with a firmware clamp), DUMP replies,
   capture copies :live into the slot. Options :ignore-load? drops LOADs."
   [& {:keys [ignore-load?]}]
   (let [st (atom (initial-store))

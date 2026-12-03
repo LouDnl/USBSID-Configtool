@@ -36,6 +36,7 @@
 (ns usbsid.ui.sections.fpgasid
   "F51D"
   (:require
+   #_{:clj-kondo/ignore [:unused-namespace]}
    [usbsid.events :as events] ; REPL block at the end
    [usbsid.sid.fpgasid]       ; REPL block at the end
    [usbsid.sid.fpgasid-plan :as plan]
@@ -185,7 +186,7 @@
               (or busy? (empty? (:staged entry))) "c64-button")]}))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
+  "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`. Read state data only, no device I/O."
   [{:keys [entry] :as ctx}]
   (let [{:keys [diag raw]} (:values entry)]

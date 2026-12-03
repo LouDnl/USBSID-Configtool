@@ -86,7 +86,7 @@
 (defn- run-board
   "Call `(f calls)` with the Java calls redefined and `state/*state` set up.
   Options: `:cached` features in state (default 0x02), `:live` features of
-  the board read (default the cached value), `:fw`, `:config`, `:caps`,
+  a board read (default the cached value), `:fw`, `:config`, `:caps`,
   `:ack` (byte, nil = no reply, :throw), `:reads` (queue for reads),
   `:set-result`, `:sync-result`, `:connected`. Return `(f calls)`; `calls`
   is an atom of `[kind & args]` vectors."

@@ -209,8 +209,7 @@
 (deftest memory-decode
   (testing "socket and SFX+SID show SID/1 SID L and SID/2 SFX"
     (is (= {:emulation "SFX+SID" :ntsc-fm-ref "NTSC" :downmix "On"
-            :connection "Socket" :map0 "SID L" :map1 "None" :map2 "None"
-            :map3 "None" :map4 "SFX" :map5 "None" :map6 "None" :map7 "None"}
+            :connection "Socket" :map0 "SID L" :map4 "SFX"}
            (row-texts (image [0x06 0] [0x01 0x01] [0x21 0x43] [0x10 0x32])))))
   (testing "wire and SID show the stored map"
     (is (= {:map0 "SID L" :map1 "SID R" :map2 "SFX" :map3 "SID M" :map4 "None"
@@ -245,17 +244,23 @@
 
 (deftest vendor-view-of-the-map
   (let [shown (fn [mode socket]
-                (mapv #(:text (nth (plan/memory-rows
-                                    (image [mode 0] [0 socket] [0x21 0x04] [0x02 0x00]))
-                                   (+ 4 %)))
-                      (range 8)))]
+                (mapv :text (drop 4 (plan/memory-rows
+                                     (image [mode 0] [0 socket] [0x21 0x04]
+                                            [0x02 0x00])))))]
     (is (= ["SID L" "SID R" "SID M" "None" "SID R" "None" "None" "None"] (shown 0 0)))
-    (is (= ["SID L" "None" "None" "None" "SID R" "None" "None" "None"] (shown 0 1)))
+    (is (= ["SID L" "SID R"] (shown 0 1)))
     (is (= ["SID L" "SID R" "SID M" "None" "SID R" "None" "SFX" "SFX"] (shown 1 0)))
-    (is (= ["SID L" "None" "None" "None" "SFX" "None" "None" "None"] (shown 1 1)))
+    (is (= ["SID L" "SFX"] (shown 1 1)))
     (is (= ["SID L" "None" "None" "None" "None" "None" "SFX" "SFX"] (shown 2 0)))
-    (is (= ["SID L" "None" "None" "None" "SFX" "None" "None" "None"] (shown 2 1)))
+    (is (= ["SID L" "SFX"] (shown 2 1)))
     (is (= (shown 1 1) (shown 3 1)) "mode 3 reads as SFX"))
+  (testing "socket lists the two sockets, wire lists the addresses"
+    (let [labels (fn [socket]
+                   (mapv :label (drop 4 (plan/memory-rows
+                                         (image [0 0] [0 socket] [0 0] [0 0])))))]
+      (is (= ["SID/1 (map0)" "SID/2 (map4)"] (labels 1)))
+      (is (= "map1 $D420" (second (labels 0))))
+      (is (= 8 (count (labels 0))))))
   (testing "$D400 storing SID R or SID M shows SID L outside mode SID"
     (is (= "SID L" (:map0 (row-texts (image [1 0] [0 0] [0x02 0] [0 0])))))
     (is (= "SID L" (:map0 (row-texts (image [1 0] [0 0] [0x04 0] [0 0])))))

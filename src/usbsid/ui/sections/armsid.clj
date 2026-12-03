@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.armsid
-  "ARMSID and ARM2SID section: the clone shell, the filter settings and the
+  "ARMSID and ARM2SID section: the clone shell, filter settings and
   read only ARM2SID emulation mode and address map"
   (:require
    [usbsid.sid.armsid-plan :as plan]
@@ -57,7 +57,7 @@
        "map0 and SID/2 (the other socket) is map4. These settings are never written."))
 
 (defn- memory-view
-  "Return the read only memory map node of the SID 1 image `image`, nil without
+  "Return a read only memory map node of SID 1 image `image`, nil without
   a memory reply."
   [image]
   (when-let [rows (seq (plan/memory-rows image))]
@@ -74,7 +74,7 @@
          note (conj (w/c64-desc (str "Note: " note))))})))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
+  "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`."
   [{:keys [chip-key entry] :as ctx}]
   (let [node   (settings/settings-view

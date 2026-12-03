@@ -48,8 +48,8 @@
 
 (def kinds
   "Frame facts per kind. :load, :dump, :data and :save are command ids
-  (:save is the capture command, nil when absent), :nibbles the payload
-  size, :count the slot count."
+  (:save is the capture command, nil when absent), :nibbles its payload
+  size, :count its slot count."
   {:sid   {:load 0x20 :dump 0x21 :data 0x22 :save 0x2A :nibbles 48 :count 32}
    :fmopl {:load 0x23 :dump 0x24 :data 0x25 :save 0x2B :nibbles 22 :count 32}
    :arp   {:load 0x27 :dump 0x28 :data 0x29 :save nil  :nibbles 36 :count 16}})
@@ -238,7 +238,7 @@
       (conj 0xF7)))
 
 (defn patch-data-frame
-  "Build the DATA frame the board answers a DUMP with. For tests, simulators
+  "Build a DATA frame that the board answers a DUMP with. For tests, simulators
   and .syx export."
   [kind index data]
   (when-let [r (validate-index kind index)] (throw-invalid "DATA" r {:kind kind :index index}))
@@ -247,7 +247,7 @@
       (conj 0xF7)))
 
 (defn patch-capture-frame
-  "Build the capture frame: the board stores the live state of a channel
+  "Build a capture frame: the board stores live state of a channel
   (0-15, zero based) into a slot. Kinds :sid and :fmopl only."
   [kind channel index]
   (let [save (:save (kind-info kind))]

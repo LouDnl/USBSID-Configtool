@@ -39,11 +39,11 @@
   diagnostics with the stored slots A and B, read and write plans. Pure, no
   driver, no JavaFX.
 
-  Config mode is entered per SID with cookies at the first SID address of
-  the socket: SID 1 `$19=$80 $1a=$65`, SID 2 (swap mode, FPGA revision 7 or
+  Config mode is entered per SID with cookies at a first SID address of
+  its socket: SID 1 `$19=$80 $1a=$65`, SID 2 (swap mode, FPGA revision 7 or
   higher) `$19=$82 $1a=$65`. Every plan ends with `$19=$00 $1a=$00`. Flash
   mode (`$19=$A5`, `$1a=$F7`) is never built and `check-plan` refuses it.
-  The chip base is the first SID address of the socket, for both SIDs.")
+  Chip base is the first SID address of its socket, for both SIDs.")
 
 
 ;;; Constants
@@ -128,8 +128,8 @@
   (let [n (bit-and v 0x0F)] (if (>= n 8) (- n 16) n)))
 
 (defn decode-item
-  "Return the value of `it` from register image `raw` ({reg byte}), nil when
-  the register is missing or the item has no readback."
+  "Return value of `it` from register image `raw` ({reg byte}), nil when
+  its register is missing or the item has no readback."
   [it raw]
   (let [b (get raw (:reg it))]
     (when (and b (not (:write-only it)))
@@ -186,7 +186,7 @@
           :else (str v))))
 
 (defn leds-value
-  "Return the combined `leds` value from the SID 1 and SID 2 `:led-off`."
+  "Return combined `leds` value from SID 1 and SID 2 `:led-off`."
   [led1 led2]
   (bit-or (if (= 1 led1) 1 0) (if (= 1 led2) 2 0)))
 
@@ -288,14 +288,14 @@
     (refuse! (format "bad chip base %s" (pr-str base)) {:reason :base})))
 
 (defn probe-plan
-  "Return the plan that reads the identifier and the FPGA revision (tag
-  `:fpga-rev`). `base` is the chip base, applied by the executor."
+  "Return a plan that reads identifier and FPGA revision (tag
+  `:fpga-rev`). `base` is the chip base, applied by an executor."
   [base]
   (check-base! base)
   (checked {:enter [] :body probe-steps :exit leave-steps}))
 
 (defn enter-steps
-  "Return the probe steps followed by the config cookies of SID `sid`."
+  "Return probe steps followed by the config cookies of SID `sid`."
   [sid]
   (into probe-steps (cookie-steps sid)))
 
@@ -326,7 +326,7 @@
   (vec (concat [0x02 0x03 0x0D 0x0E] (range 0x04 0x0C) (range 0x0F 0x1F))))
 
 (defn diag-plan
-  "Return the plan that reads the diagnostics and the stored slots A and B in
+  "Return a plan that reads diagnostics and stored slots A and B in
   one diag mode session (tags `[:diag reg]` and `[:clock n]`). `base` is the
   chip base."
   [base]
@@ -385,9 +385,9 @@
 ;;; Write
 
 (defn planned-regs
-  "Return {reg byte} of the registers a write of `set` changes, from the
+  "Return {reg byte} of registers that a write of `set` changes, from
   old register image `old`. `set` is {item-id value}. Throw `ex-info` on an
-  invalid value, a read only item, a missing old register or a change of the
+  invalid value, a read only item, a missing old register or a change of
   stereo bits (`$1e` bits 2..0) or the filter bit (`$1f` bit 0)."
   [sid old set]
   (doseq [[id v] set]
@@ -413,10 +413,10 @@
   [reg-stereo reg-mode reg-bias reg-digifix])
 
 (defn write-plan
-  "Return the plan that writes the items of `values` to SID `sid`. `values`:
+  "Return a plan that writes items of `values` to SID `sid`. `values`:
   `:set` {item-id value} (read only items refused), `:old` {reg byte} as
   last read (`$1e`, `$1f`) and `:fpga-rev`. The plan opens config mode,
-  guards `$1e` and `$1f` with an `:expect` of the old bytes (an outside
+  guards `$1e` and `$1f` with an `:expect` of old bytes (an outside
   change aborts before any write), writes `$1e`, `$1f`, `$1c`, `$1d` (only
   changed registers, after read-modify-write), reads `$1e`, `$1f`, `$1c`
   back (tags `[:post reg]`, no readback for `$1d`) and leaves config mode.
@@ -445,7 +445,7 @@
        (catch clojure.lang.ExceptionInfo e {:error (ex-message e)})))
 
 (defn verify-write
-  "Compare the readback of a write-plan result `by-tag` with the written
+  "Compare readback of a write-plan result `by-tag` with the written
   registers `regs`. Only bits 3..0 of `$1c` are compared. Return
   `{:ok bool :mismatches [{:reg :wrote :read}] :unverified [item-id ...]}`;
   `$1d` has no readback and is listed under `:unverified` as `:digifix`."
@@ -461,7 +461,7 @@
      :unverified (if (contains? regs reg-digifix) [:digifix] [])}))
 
 (defn changed-set
-  "Return {item-id value} of the entries of `staged` that differ from
+  "Return {item-id value} of entries of `staged` that differ from
   `read` (value map of the SID). Read only items are dropped; an item
   without a readback (digifix) counts as changed when staged."
   [staged read]
@@ -470,7 +470,7 @@
         staged))
 
 (defn pending
-  "Return {sid {item-id value}} of the `staged` values ({sid {item-id
+  "Return {sid {item-id value}} of `staged` values ({sid {item-id
   value}}) that differ from the register images `raws` ({sid {reg byte}}).
   A SID without an image or without a change is left out."
   [staged raws]

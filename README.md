@@ -7,14 +7,14 @@ It exists as supplement and next to the [command line config](https://github.com
 
 The Configtool is written in [Clojure](https://www.clojure.org) which is a lisp that runs on top of Java. It's really neat, go check it out!  
 It also uses [cljfx](https://github.com/cljfx/cljfx) which is an extensive wrapper around JavaFX for Clojure.  
-To communicate with USBSID-Pico it uses the [Java driver](https://github.com/LouDnl/USBSID-Pico-driver/tree/master/java/usbsid-usb-driver-library-java) I made which is separately available, but not needed for the releases (it's included).  
-The driver runs on top of [javax.usb](https://javax-usb.sourceforge.net/) or [usb4java](https://github.com/usb4java/usb4java) depending on the platform you are on!  
+To communicate with USBSID-Pico it uses a [Java driver](https://github.com/LouDnl/USBSID-Pico-driver/tree/master/java/usbsid-usb-driver-library-java) I made which is separately available, but not needed for releases (it's included).  
+The driver runs on top of [javax.usb](https://javax-usb.sourceforge.net/) or [usb4java](https://github.com/usb4java/usb4java) depending on your platform!  
 
 ## Requirements
-The minimum USBSID-Pico firmware version to be able to use the config tool is `0.5.0-BETA`.  
+The minimum USBSID-Pico firmware version to be able to use this config tool is `0.5.0-BETA`.  
 For the best experience version `0.7.0-BETA` is advised!  
 
-Due to breaking changes in the way the socket values are handled, I advise upgrading to the latest firmware version.  
+Due to breaking changes in how socket values are handled, I advise upgrading to the latest firmware version.  
 These changes are visual only for pcb v1.3 and lower, but required for pcb v1.4 and higher due to voltage configuration.  
 
 ## Installation
@@ -38,6 +38,12 @@ MacOs Intel -> `USBSID-Configtool-x.x.x-macos-x86_64.dmg`
 
 Java JAR file without driver and javafx:  
 All platforms (Java JAR) -> `usbsid-configtool-x.x.x.jar` + `run.sh` or `run.bat` 
+
+## Board selection
+With two or more USBSID-Pico boards attached, a `BOARD` dropdown appears left of CONNECT. It lists each board by serial number and PCB version and is locked while connected.  
+Serial number of the last connected board is saved under a `:last-board` key in `prefs.edn`, in your `usbsid-configtool` settings directory, and preselected while that board is attached.  
+After a reboot started by the Configtool, or a lost connection, it waits up to 20 seconds for that board and reconnects. It never reconnects to another board.  
+See the [Configtool manual](https://github.com/LouDnl/USBSID-Pico/blob/master/doc/USBSID-Configtool-manual.adoc) for details and limitations.  
 
 ## Options
 - Pre defined socket configurations

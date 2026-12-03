@@ -48,7 +48,7 @@
   "Map a firmware version string to a config-schema branch keyword.
    v0.5.x / v0.6.x firmware share one byte layout (`:legacy`).
    v0.7+ firmware uses the current layout (`:v0_7`).
-   Anything unparsable assumes the newest schema (`:unknown`) since older
+   Anything unparsable assumes newest schema (`:unknown`) since older
    boards are the minority. Returns one of #{:legacy :v0_7 :unknown}."
   [fw]
   (or (when (string? fw)
@@ -73,6 +73,8 @@
                     :chipone       :unknown
                     :chiptwo       :unknown}
    :config         model/initial-config
+   :boards         {:detected []
+                    :selected nil} ; serial of the board to open
    :active-section :welcome
    :log            [(format
                      "USBSID-Configtool v%s"
@@ -85,7 +87,7 @@
 (defmacro log!
   "Logging wrapper. Appends msg to UI log buffer + emits INFO to JUL with the
    caller's namespace + source line preserved (via `logging/info!`).
-   Macro form so the call-site's `*ns*` and `(:line (meta &form))` reach the
+   Macro form so a call-site's `*ns*` and `(:line (meta &form))` reach the
    LogRecord - a defn here would always show `usbsid.state` and line 56."
   [msg]
   `(do
@@ -153,8 +155,8 @@
 ;;; Network UI state
 
 (defn net-ui-update!
-  "Apply `f` with `args` to the :net-ui map. Return the new map. The map
-   holds the staged form, field errors, :busy and :msg. It never holds the
+  "Apply `f` with `args` to the :net-ui map. Return a new map. That map
+   holds a staged form, field errors, :busy and :msg. It never holds the
    PSK."
   [f & args]
   (:net-ui (swap! *state update :net-ui (fn [m] (apply f (or m {}) args)))))
@@ -184,7 +186,7 @@
    :socket-two :chiptwo})
 
 (defn prune-clone-ui
-  "Return state `s` without the `:clone-ui` socket entries whose `:chip` is
+  "Return state `s` without `:clone-ui` socket entries whose `:chip` is
    not the chip detected in that socket. An entry without `:chip` stays."
   [s]
   (if-let [ui (:clone-ui s)]
@@ -202,7 +204,7 @@
   "Apply `f` with `args` to the :clone-ui map ({socket-key entry} plus
    :selected). Return the new map. An entry holds :chip, :caps, :busy, :msg,
    :type-staged, :sid-msgs and, for chip settings, :values and :staged, plus
-   :u64fw, the SKPico firmware line of the last settings read."
+   :u64fw, SKPico firmware line of the last settings read."
   [f & args]
   (:clone-ui (swap! *state update :clone-ui (fn [m] (apply f (or m {}) args)))))
 

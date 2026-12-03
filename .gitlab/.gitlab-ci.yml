@@ -22,9 +22,9 @@ variables:
   # Refresh: docker buildx imagetools inspect eclipse-temurin:25-jdk-noble
   ARM64_JAVA_IMAGE: "eclipse-temurin@sha256:9e079392e9cc3b7b126be4761cefaefd23236934f4954dbfa4a2e727d14dd505"
   # Same as the GitHub workflow
-  DRIVERVER: "1.2.3"
-  DRIVERJAR: "usbsid-usb-driver-library-java-1.2.3.jar"
-  DRIVERPOM: "usbsid-usb-driver-library-java-1.2.3.pom"
+  DRIVERVER: "1.3.0"
+  DRIVERJAR: "usbsid-usb-driver-library-java-1.3.0.jar"
+  DRIVERPOM: "usbsid-usb-driver-library-java-1.3.0.pom"
   # Clojure CLI installer, what setup-clojure runs on GitHub
   CLOJURE_INSTALLER_URL: "https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh"
   # Instance with the Intel macOS runner (no Apple Silicon runner there)
@@ -33,8 +33,8 @@ variables:
   # The jobs stay in this file; set this to "true" here, or as a CI/CD variable
   # in the gitlab.com project, to run them again.
   PUBLIC_PIPELINES_ENABLED: "false"
-  # Windows runner tag. The default is the gitlab.com SaaS runner, set this
-  # in the project CI/CD variables on an instance with its own Windows runner.
+  # Windows runner tag. The default is a gitlab.com SaaS runner, set this
+  # in project CI/CD variables on an instance with its own Windows runner.
   WINDOWS_RUNNER_TAG: "saas-windows-medium-amd64"
   # Linux runner tag, the default for every job without its own tags (see
   # default: below). Without it an untagged job can land on the macOS shell
@@ -107,9 +107,9 @@ default:
 # SHARED PIECES
 # ============================================================================
 
-# The Java driver jar goes into the local Maven repo by hand (it is not on
-# Maven Central), and so do the patched libusb4java native libs. See
-# scripts/install-libusb4java.sh for why the stock ones do not work on Windows.
+# The Java driver jar goes into a local Maven repo by hand (it is not on
+# Maven Central), and so do patched libusb4java native libs. See
+# scripts/install-libusb4java.sh for why stock ones do not work on Windows.
 .install_driver_unix:
   script:
     - DIR="$HOME/.m2/repository/usbsid/usbsid-usb-driver-library-java/${DRIVERVER}"
@@ -120,8 +120,8 @@ default:
 
 # Ubuntu image with the JDK. Clojure CLI is installed with the official
 # script, which is what setup-clojure does on GitHub. JavaFX needs GTK and
-# friends at runtime, and the tests and the CI build run it under Xvfb.
-# ~/.m2 is a symlink into the project dir so the Maven cache can be cached.
+# friends at runtime, and tests and CI build run it under Xvfb.
+# ~/.m2 is a symlink into the project dir so a Maven cache can be cached.
 .clojure_linux:
   image: ${JAVA_IMAGE}
   variables:
@@ -180,8 +180,8 @@ ci:linux:
 # ============================================================================
 # PLATFORM PACKAGES (package, tags only)
 # The uberjar is built again on every platform runner so build.clj's
-# host-jfx-alias picks the matching JavaFX classifier for the host. Reusing the
-# Ubuntu built one would never pull in the mac dylibs, and the .app would fail
+# host-jfx-alias picks a matching JavaFX classifier for a host. Reusing an
+# Ubuntu built one would never pull in mac dylibs, and the .app would fail
 # with "no suitable pipeline".
 # Output is staged with platform tagged names so all of them can coexist.
 # ============================================================================
@@ -199,7 +199,7 @@ package:linux:
     # Full history + tags: build-appimage.sh dates AppStream releases by tag
     GIT_DEPTH: "0"
   # AppImage: update information on v* tags only (d* prereleases would
-  # otherwise offer the older stable release as an update), signed when the
+  # otherwise offer an older stable release as an update), signed when
   # APPIMAGE_SIGN_* CI/CD variables exist (protected: tags must be protected).
   # Update information points at the GitHub releases on both instances.
   script:
@@ -234,11 +234,11 @@ package:linux:
     - job: ci:linux
 
 # Linux arm64 AppImage, run in an arm64 container under qemu user emulation
-# on the x86_64 Linux runner. The runner host needs arm64 binfmt registered
-# with the F (fix-binary) flag, persistent via the qemu-user-static and
+# on the x86_64 Linux runner. Its host needs arm64 binfmt registered
+# with an F (fix-binary) flag, persistent via the qemu-user-static and
 # binfmt-support packages. The Kubernetes executor has no per-job platform
-# option and the kubelet only picks the node's own platform (amd64) from a
-# manifest list: ARM64_JAVA_IMAGE names the arm64 image manifest by digest,
+# option and its kubelet only picks a node's own platform (amd64) from a
+# manifest list: ARM64_JAVA_IMAGE names an arm64 image manifest by digest,
 # which skips that selection. Emulated: slow, allowed to fail.
 package:linux-appimage-arm64:
   extends:
@@ -324,8 +324,8 @@ package:macos-arm:
 # planned but not set up yet, so this stays Intel only for now.
 # The runner user has no passwordless sudo, so no brew casks (their .pkg
 # installers need sudo), and Homebrew has no bottles for Intel macOS any more.
-# A JDK 25 already installed on the Mac is used as is. Otherwise the Temurin
-# tarball and the Clojure CLI are installed under MACOS_TOOLS_DIR, outside the
+# A JDK 25 already installed on the Mac is used as is. Otherwise a Temurin
+# tarball and Clojure CLI are installed under MACOS_TOOLS_DIR, outside the
 # build dir, so later jobs reuse them. MACOS_TOOLS_DIR is set in the script,
 # GitLab does not expand $HOME in variables:.
 package:macos15-intel:
@@ -380,17 +380,17 @@ package:macos15-intel:
       artifacts: false
 
 # Windows (jpackage .msi, needs the WiX toolset), gitlab.com SaaS runner by default.
-# The runner shell is PowerShell. The Clojure CLI is the official ClojureTools
-# module. It is not on the PowerShell Gallery (Install-Module cannot find it)
-# and win-install.ps1 asks for the install location, so the module zip from
-# the clojure/brew-install release is unpacked into the build dir and added to
-# PSModulePath. -T:build stays unquoted: PowerShell hands it to the module
-# function as two args, "-T:" and "build", which is the form ClojureTools
-# parses as the :build alias. Quoted it arrives as one string and the module
+# Runner shell is PowerShell. The Clojure CLI is an official ClojureTools
+# module. It is not on PowerShell Gallery (Install-Module cannot find it)
+# and win-install.ps1 asks for an install location, so the module zip from
+# a clojure/brew-install release is unpacked into a build dir and added to
+# PSModulePath. -T:build stays unquoted: PowerShell hands it to its module
+# function as two args, "-T:" and "build", which is a form that ClojureTools
+# parses as the :build alias. Quoted it arrives as one string and its module
 # reads it as a tool named ":build" ("Unknown tool: :build").
 # PowerShell goes on after most errors, so every step that matters stops the
-# job itself (-ErrorAction Stop, $LASTEXITCODE checks). Without that the job
-# only fails several errors later and the log hides the real cause.
+# job itself (-ErrorAction Stop, $LASTEXITCODE checks). Without that a job
+# only fails several errors later and its log hides the real cause.
 package:windows:
   extends: .rules_tagged
   stage: package
@@ -526,7 +526,7 @@ collect:files:
   rules:
     - if: $PIPELINE_TYPE == "snapshot" || $PIPELINE_TYPE == "release"
 
-# Commits since the previous v* tag, for the release description
+# Commits since previous v* tag, for the release description
 collect:notes:
   stage: collect
   image: alpine:latest

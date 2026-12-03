@@ -75,7 +75,7 @@
     nil))
 
 (defn popup-needed?
-  "True when the app choice changed and the user did not opt out."
+  "True when app choice changed and the user did not opt out."
   [old-app new-app opted-out?]
   (boolean (and (some? new-app)
                 (not= old-app new-app)

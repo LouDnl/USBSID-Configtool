@@ -37,10 +37,10 @@
   "java.util.logging setup + per-namespace logger helpers + line-capturing log macros.
 
    Pattern: each call site uses one of the level macros (`fine` / `info` /
-   `warning` / `severe`). The macro expands with `*ns*` and `(:line (meta &form))`
-   resolved at compile time, then calls the corresponding `<level>!` fn which
-   builds a `LogRecord`, sets `loggerName` + `sourceClassName` to the namespace
-   and `sourceMethodName` to `\"L<line>\"`. The `%2$s` format slot in
+   `warning` / `severe`). A macro expands with `*ns*` and `(:line (meta &form))`
+   resolved at compile time, then calls a corresponding `<level>!` fn which
+   builds a `LogRecord`, sets `loggerName` + `sourceClassName` to its namespace
+   and `sourceMethodName` to `\"L<line>\"`. A `%2$s` format slot in
    `resources/logging.properties` then renders `\"<ns> L<line>\"`."
   (:import
    [java.util.logging Level Logger LogManager LogRecord]))

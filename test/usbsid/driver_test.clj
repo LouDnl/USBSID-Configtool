@@ -37,7 +37,8 @@
   (:require
    [clojure.test        :refer [deftest is testing]]
    [usbsid.driver       :as driver]
-   [usbsid.config-model :as model]))
+   [usbsid.config-model :as model]
+   [usbsid.state]))
 
 ; Test helpers
 

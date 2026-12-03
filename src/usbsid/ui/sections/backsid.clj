@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.backsid
-  "BackSID section: the clone shell plus the read only chip values"
+  "BackSID section: the clone shell plus read only chip values"
   (:require
    [usbsid.sid.backsid-plan :as plan]
    [usbsid.ui.sections.clone :as s-clone]
@@ -47,7 +47,7 @@
        "filter type is shown only. The values below are read only."))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
+  "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`."
   [ctx]
   (settings/settings-view

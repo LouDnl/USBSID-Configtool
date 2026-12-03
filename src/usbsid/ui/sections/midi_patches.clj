@@ -137,7 +137,7 @@
     (into {} (map (fn [{:keys [key]}] [key (str (get data key))])) (field-defs kind))))
 
 (defn form-texts
-  "Field texts shown in the form: the edits over the texts of the data
+  "Field texts shown in a form: edits over the texts of a data
   (all zero when there is no data)."
   [kind data edits]
   (merge (data->texts kind (or data (default-data kind))) edits))
@@ -184,7 +184,7 @@
           {:data data})))))
 
 (defn form-result
-  "Validate the form of the :midi-ui map for its kind: {:data d} or
+  "Validate a form of the :midi-ui map for its kind: {:data d} or
   {:errors m}."
   [m]
   (let [kind (kind-of m)]
@@ -240,14 +240,14 @@
   (assoc m :patch-errors errors :patch-msg msg))
 
 (defn with-data
-  "Show data in the form and keep it in the bank of the kind at index."
+  "Show data in the form and keep it in a bank of its kind at index."
   [m kind index data msg]
   (-> m
       (assoc :patch-data data :patch-edits {} :patch-errors {} :patch-msg msg)
       (assoc-in [:patch-bank kind index] data)))
 
 (defn with-kind
-  "Select a kind. The form resets, the bank is kept, the slot is clamped."
+  "Select a kind. Form fields reset, the bank is kept, a slot is clamped."
   [m kind]
   (-> m
       (assoc :patch-kind kind
@@ -255,7 +255,7 @@
              :patch-data nil :patch-edits {} :patch-errors {} :patch-msg nil)))
 
 (defn with-slot
-  "Select a slot. A slot held in the bank fills the form when the form
+  "Select a slot. A slot held in the bank fills a form when that form
   has no edits."
   [m slot]
   (let [kind  (kind-of m)
@@ -290,7 +290,7 @@
     (with-msg m (fail "READ ALL" r))))
 
 (defn write-done
-  "Apply the result of a slot write (RAM only, read back by the backend)."
+  "Apply a result of a slot write (RAM only, read back by the backend)."
   [m kind index r]
   (if (:ok r)
     (with-data m kind index (:data r)
@@ -326,7 +326,7 @@
             (or skipped 0))))
 
 (defn syx-imported
-  "Apply a parsed .syx: fill the bank, show the first item, keep the items
+  "Apply a parsed .syx: fill the bank, show a first item, keep all items
   for WRITE IMPORTED."
   [m fname r]
   (if-let [items (:items r)]
@@ -349,8 +349,8 @@
                      (when (:at r) (str " Stopped at " (name (:kind r)) " slot " (:at r) "."))))))
 
 (defn export-items
-  "Items [{:kind :index :data}] for EXPORT SYX: the bank of the kind with the
-  valid form at the selected slot on top. Return {:items v} or {:errors m}."
+  "Items [{:kind :index :data}] for EXPORT SYX: the bank of a kind with a
+  valid form at a selected slot on top. Return {:items v} or {:errors m}."
   [m]
   (let [kind (kind-of m)
         {:keys [data errors]} (form-result m)]
@@ -453,7 +453,7 @@
      (map (fn [d] (field-row off? errors d (get texts (:key d)))) tail))))
 
 (defn patches-children
-  "Children of the MIDI section for the PATCHES tab."
+  "Children of the MIDI section for its PATCHES tab."
   [{:keys [midi-ui config hover-popup]}]
   (let [blocked (cc/blocked-text midi-ui config)
         busy?   (boolean (:busy midi-ui))

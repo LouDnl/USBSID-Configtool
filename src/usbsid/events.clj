@@ -37,6 +37,7 @@
   "It's a party up in here!"
   (:require
    [clojure.string :as string]
+   [usbsid.boards :as boards]
    [usbsid.config-model :as model]
    [usbsid.state :as state]
    [usbsid.driver :as driver]
@@ -83,8 +84,8 @@
 
 (defn config-change-plan
   "Ordered steps for one config change, given the `:connection` map.
-   Always update UI state first. Add the board write after it only for a
-   connected v0.7+ board: a re-read after the write wins over the UI value."
+   Always update UI state first. Add a board write after it only for a
+   connected v0.7+ board: a re-read after writing wins over the UI value."
   [connection path value]
   (cond-> [[:state path value]]
     (and (not= path [:last-preset])
@@ -110,6 +111,17 @@
 (defmethod handle :disconnect [{:keys [key]}]
   (when key (handle {:event/type :popup-hide :key key}))
   (driver/disconnect!))
+
+;; An unreadable board clears the selection: a picker never shows one board
+;; while CONNECT opens another.
+(defmethod handle :board-selected [{board :fx/event}]
+  (when board
+    (swap! state/*state assoc-in [:boards :selected]
+           (when (boards/selectable? board)
+             (:serial board)))))
+
+(defmethod handle :boards-refresh [_]
+  (driver/refresh-boards!))
 
 (defmethod handle :read-config [{:keys [key]}]
   (when key (handle {:event/type :popup-hide :key key}))
@@ -480,7 +492,7 @@
 ;;; NETWORK section
 
 (defn- psk-field
-  "The PSK control reached from the source node of `event`, nil when absent."
+  "PSK control reached from source node of `event`, nil when absent."
   [event]
   (let [src (some-> ^java.util.EventObject event .getSource)]
     (when (instance? Node src)
@@ -498,7 +510,7 @@
   (when field (.clear field)))
 
 (defn net-fill-form!
-  "Fill the staged form from the board map in state :net. Clear errors."
+  "Fill staged form from the board map in state :net. Clear errors."
   []
   (when-let [board (:net @state/*state)]
     (state/net-ui-assoc! :form (s-net/board->form board) :errors {})))
@@ -534,8 +546,8 @@
        (state/net-ui-assoc! :msg "Network read failed.")))))
 
 (defn net-apply-staged!
-  "Send the apply form (a PSK, when set, is inside it) to the board, then
-   refill the form. The form stays in this call only. Return nil."
+  "Send an apply form (a PSK, when set, is inside it) to the board, then
+   refill that form. The form stays in this call only. Return nil."
   [form]
   (net-run!
    (fn []
@@ -582,7 +594,7 @@
 ;;; CLONE CHIP sections
 
 (defn- clone-run!
-  "Run `f` (no args) in a future while the :busy flag of the :clone-ui entry
+  "Run `f` (no args) in a future while a :busy flag of the :clone-ui entry
    of `socket-key` is set. Refuse when any entry is busy. Return the future,
    nil when refused."
   [socket-key f]
@@ -594,7 +606,7 @@
            (finally (state/clone-ui-assoc! socket-key :busy false))))))
 
 (defn- clone-ctx
-  "Return the gate input map for `chip-key` in `socket-key` from the state."
+  "Return gate input map for `chip-key` in `socket-key` from the state."
   [chip-key socket-key]
   (let [s @state/*state]
     {:connection (:connection s) :config (:config s)
@@ -604,7 +616,7 @@
 (declare arm2sid-cs2-refusal)
 
 (defn- clone-read-caps!
-  "Read the capabilities of every SID of the socket into its :clone-ui entry.
+  "Read capabilities of every SID of a socket into its :clone-ui entry.
    Call inside `clone-run!`."
   [chip-key socket-key]
   (let [{:keys [config]} (clone-ctx chip-key socket-key)
@@ -624,16 +636,16 @@
 (declare clone-read-on-open! sidemu-custom-refusal)
 
 (defn- socket-caps
-  "Return the capabilities of SID `sid` in `socket-key` with the SID types of
-  the firmware line of the chip."
+  "Return capabilities of SID `sid` in `socket-key` with SID types of
+  the firmware line of its chip."
   [state socket-key sid]
   (let [entry (get-in state [:clone-ui socket-key])]
     (s-clone/line-caps (get-in entry [:caps sid]) (s-clone/u64-line? entry))))
 
 (defn clone-open!
-  "Read the capabilities of socket `socket-key` for `chip-key` off the FX
-   thread unless the pre gate refuses. With `settings?` read the chip
-   settings in the same session when the gate stays open. Return the future,
+  "Read capabilities of socket `socket-key` for `chip-key` off the FX
+   thread unless a pre gate refuses. With `settings?` read chip
+   settings in one session when the gate stays open. Return the future,
    nil when refused."
   ([chip-key socket-key] (clone-open! chip-key socket-key false))
   ([chip-key socket-key settings?]
@@ -679,7 +691,7 @@
   #{:fpgasid :armsid :arm2sid :pdsid :sidemu :skpico :backsid})
 
 (defn- forget-chip-values!
-  "Drop the read and staged chip settings of `socket-key`: a type request or
+  "Drop read and staged chip settings of `socket-key`: a type request or
    a sync may change them in the chip."
   [section socket-key]
   (when (chips-with-settings section)
@@ -736,9 +748,9 @@
               (swap! state/*state state/prune-clone-ui)))))))))
 
 (defmethod handle :clone-run-plan
-  ;; Hook for chip settings: `plan-fn` takes the :clone-ui entry of the
+  ;; Hook for chip settings: `plan-fn` takes a :clone-ui entry of the
   ;; socket and returns a `usbsid.sid.bus` plan, nil for nothing to do.
-  ;; `on-result` (optional) takes the run result, after the message is set.
+  ;; `on-result` (optional) takes a run result, after the message is set.
   [{:keys [section socket sid plan-fn on-result opts]}]
   (let [s     @state/*state
         gate  (s-clone/gate-view (assoc (clone-ctx section socket)
@@ -769,7 +781,7 @@
     (if (map? r) r {:ok false :message "The plan did not run"})))
 
 (defn- plan-error
-  "Return the text of the failed plan result `r`."
+  "Return text of failed plan result `r`."
   [r]
   (or (:message r)
       (when (string? (:error r)) (:error r))
@@ -786,9 +798,9 @@
 
 
 (defn- arm2sid-cs2-refusal
-  "Return the refusal text of SID `sid` of the ARM2SID in `socket-key` when
-   the map of socket one SID 1 places a role behind CS2 and the target has no
-   config endpoint, else nil. `image1` is the known SID 1 image of socket one,
+  "Return refusal text of SID `sid` of an ARM2SID in `socket-key` when
+   the map of socket one SID 1 places a role behind CS2 and its target has no
+   config endpoint, else nil. `image1` is a known SID 1 image of socket one,
    else the map is read through socket one SID 1. Write nothing. A socket one
    that is no gated ARM2SID or a failed read gives nil. Call inside
    `clone-run!`."
@@ -804,8 +816,8 @@
                (arm-plan/cs2-refusal (arm-plan/decode-memory (:by-tag r)) n sid)))))))))
 
 (defn- sidemu-custom-refusal
-  "Read the flags of a staged SIDEmu custom model before the type request.
-   Return the refusal text, nil when the request may go out. Call inside
+  "Read flags of a staged SIDEmu custom model before the type request.
+   Return refusal text, nil when the request may go out. Call inside
    `clone-run!`."
   [chip-key socket-key sid {:keys [type variant]}]
   (when (and (= :sidemu chip-key) (se-plan/custom-variant? variant))
@@ -817,8 +829,8 @@
 
 ;;; FPGASID settings
 
-;; Every session runs with SID 1: the config endpoint of both SIDs sits at the
-;; first SID address of the socket.
+;; Every session runs with SID 1: a config endpoint for both SIDs sits at the
+;; first SID address of that socket.
 
 (defn- fpgasid-run!
   "Run `plan` on the FPGASID in `socket-key` and wait. Return the result map."
@@ -839,7 +851,7 @@
       {:error (format "SID %d read failed: %s" sid (plan-error r))})))
 
 (defn- fpgasid-read!
-  "Read diagnostics, stored slots and the live registers of every SID the
+  "Read diagnostics, stored slots and live registers of every SID that a
    chip revision allows into the :values of `socket-key`. A failure drops the
    values. Call inside `clone-run!`."
   [socket-key]
@@ -951,8 +963,8 @@
    :verify-write   arm-plan/verify-write})
 
 (defn- right-channel-note
-  "Return the ARM2SID mode text for a SID 2 that failed the identity check of
-   the plan result `r`, the emulation mode read through SID 1, else nil. Call
+  "Return ARM2SID mode text for a SID 2 that failed an identity check of
+   plan result `r`, with emulation mode read through SID 1, else nil. Call
    inside `clone-run!`."
   [socket-key sid r]
   (when (and (= 2 sid) (arm-plan/identity-failed? r))
@@ -975,8 +987,8 @@
    writable item has no write functions. `:items-fn` (register image to item
    table) replaces `:items`. With `:reread?` a write is verified by a second
    read and `:verify-write` takes its register image. `:line-change` refuses a
-   write when the fresh read does not fit the stored one, `:write-notes` adds
-   warnings to the write message and `:target` names what was written.
+   write when a fresh read does not fit the stored one, `:write-notes` adds
+   warnings to a write message and `:target` names what was written.
    `:sid-read-plan` (fn of the SID number) replaces `:read-plan`,
    `:failure-note` adds a text to a failed read."
   {:armsid  arm-settings
@@ -1011,7 +1023,7 @@
              :decode-read bs-plan/decode-read}})
 
 (defn- chip-items
-  "Return the item table of `chip-key` for the register image `image`, nil for
+  "Return item table of `chip-key` for register image `image`, nil for
    a chip without one."
   [chip-key image]
   (let [{:keys [items items-fn]} (item-chips chip-key)]
@@ -1046,8 +1058,8 @@
     res)))
 
 (defn- chip-read!
-  "Read the settings of every SID into the :values of `socket-key`. Stop at
-   the first failure and keep the SIDs read before it. Call inside
+  "Read settings of every SID into the :values of `socket-key`. Stop at
+   first failure and keep the SIDs read before it. Call inside
    `clone-run!`."
   [chip-key socket-key]
   (loop [[sid & more] (setting-sids chip-key socket-key)
@@ -1067,9 +1079,9 @@
                     (str (:label (item-chips chip-key)) " read."))))))))
 
 (defn- chip-verify!
-  "Judge the successful write result `r` of the bytes `want` on top of the
+  "Judge successful write result `r` of bytes `want` on top of
    register image `image`, by a second read for a `:reread?` chip. Return the
-   `:verify-write` map, or `{:error text}` when the second read fails."
+   `:verify-write` map, or `{:error text}` when a second read fails."
   [chip-key socket-key sid image r want]
   (let [{:keys [reread? verify-write]} (item-chips chip-key)]
     (if reread?
@@ -1123,7 +1135,7 @@
                                             (string/join "; " mismatches))))}))))))))))
 
 (defn- clone-read-on-open!
-  "Read the chip settings when the gate is open and the capabilities of SID 1
+  "Read chip settings when the gate is open and capabilities of SID 1
    are usable. Call inside `clone-run!`, after the capability read."
   [chip-key socket-key]
   (let [caps (get-in @state/*state [:clone-ui socket-key :caps 1])

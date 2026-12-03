@@ -11,9 +11,9 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
-  DRIVERVER: "1.2.3"
-  DRIVERJAR: usbsid-usb-driver-library-java-1.2.3.jar
-  DRIVERPOM: usbsid-usb-driver-library-java-1.2.3.pom
+  DRIVERVER: "1.3.0"
+  DRIVERJAR: usbsid-usb-driver-library-java-1.3.0.jar
+  DRIVERPOM: usbsid-usb-driver-library-java-1.3.0.pom
 
 jobs:
 
@@ -230,15 +230,15 @@ jobs:
 
       # Build uber LOCALLY on each platform runner so build.clj's host-jfx-alias
       # picks the matching mac classifier ($mac or $mac-aarch64) per host arch.
-      # Using the shared Ubuntu-built uber from the `ci` job would never pull in
+      # Using a shared Ubuntu-built uber from the `ci` job would never pull in
       # mac dylibs → JavaFX prism libs missing from .app → "no suitable pipeline".
       - name: Build uber locally (per-platform JavaFX classifier)
         shell: bash
         run: clojure -T:build uber
 
       # AppImage: update information on v* tags only (d* prereleases would
-      # otherwise offer the older stable release as an update), signed when
-      # the APPIMAGE_SIGN_* secrets exist
+      # otherwise offer an older stable release as an update), signed when
+      # all APPIMAGE_SIGN_* secrets exist
       - name: Build platform package
         shell: bash
         env:

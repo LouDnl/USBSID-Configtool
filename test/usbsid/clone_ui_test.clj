@@ -36,6 +36,7 @@
 (ns usbsid.clone-ui-test
   "Clone chip UI state helpers and event handlers with a stubbed driver"
   (:require
+   [clojure.string :as string]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [usbsid.driver :as driver]
    [usbsid.events :as events]
@@ -231,7 +232,7 @@
       @@fut)
     (is (re-find #"stores nothing" (second @shown)))
     (is (= [[:sync 1] [:read]] @calls))
-    (let [lines (clojure.string/split-lines (ui :socket-one :msg))]
+    (let [lines (string/split-lines (ui :socket-one :msg))]
       (is (= 4 (count lines)))
       (is (= "Socket 1 SID 2: Not selected" (second lines))))
     (is (false? (ui :socket-one :busy)))))

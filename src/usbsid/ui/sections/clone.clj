@@ -57,7 +57,7 @@
   (contains? shell-chips k))
 
 (def socket-number
-  "Socket key to the 1 based socket number of the clone commands."
+  "Socket key to a 1 based socket number of the clone commands."
   {:socket-one 1 :socket-two 2})
 
 (def socket-label
@@ -81,8 +81,8 @@
          sk)))
 
 (defn selected-socket
-  "Return the socket key shown for `chip-key`: the stored selection when that
-  socket still holds the chip, else the first socket holding it, else nil."
+  "Return socket key shown for `chip-key`: a stored selection when that
+  socket still holds that chip, else a first socket holding it, else nil."
   [clone-ui connection chip-key]
   (let [sockets (sockets-with-chip connection chip-key)
         picked  (get-in clone-ui [:selected chip-key])]
@@ -140,10 +140,10 @@
         (when-not (:ok g) (:reason g))))))
 
 (defn gate-view
-  "Decide whether the controls show. `m` holds the keys of `pre-gate` plus
-  `:caps`, the capabilities map of SID 1 (nil until read), and `:cs2-text`,
-  the refusal text of an ARM2SID socket without a config endpoint (nil when
-  the target can be configured). Return `{:ok bool :reason kw :text str}`. A
+  "Decide whether controls show. `m` holds all keys of `pre-gate` plus
+  `:caps`, a capabilities map of SID 1 (nil until read), and `:cs2-text`,
+  refusal text of an ARM2SID socket without a config endpoint (nil when
+  a target can be configured). Return `{:ok bool :reason kw :text str}`. A
   readable CLONE_CAPS answer of another chip than `chip-key` refuses too."
   [{:keys [caps cs2-text] :as m}]
   (let [reason (or (pre-gate m)
@@ -166,7 +166,7 @@
   (boolean (and (:ok caps) (contains? (:flags caps) :sid-ok))))
 
 (defn caps->type-options
-  "Return the SID type combo items `{:key :label}` of `caps`, only the types
+  "Return SID type combo items `{:key :label}` of `caps`, only types
   its type mask allows, in SIDType order. A missing or refused caps gives []."
   [caps]
   (if (:ok caps)
@@ -196,7 +196,7 @@
   (vec (for [b (range 8) :when (bit-test (long (or mask 0)) b)] b)))
 
 (defn variant-options
-  "Return the variant combo items `{:key n :label str}` of `chip` and SID type
+  "Return variant combo items `{:key n :label str}` of `chip` and SID type
   `type` from the variant masks of `caps`."
   [chip type caps]
   (if-not (:ok caps)
@@ -209,7 +209,7 @@
       (mapv (fn [b] {:key b :label (variant-label chip type b)}) bits))))
 
 (defn persistence-text
-  "Return the text of the persistence class `p` of a chip."
+  "Return text of persistence class `p` of a chip."
   [p]
   (case p
     :volatile "Live only: reverts at power-off, Sync cannot store it"
@@ -218,9 +218,9 @@
     "Persistence unknown"))
 
 (defn normalize-staged
-  "Return `{:type k :variant n}` valid for `caps` from the wish `staged`
-  and the `current` board SID type: an invalid type falls back to the current
-  type, then the first option; an invalid variant to the first option (the
+  "Return `{:type k :variant n}` valid for `caps` from wish `staged`
+  and `current` board SID type: an invalid type falls back to the current
+  type, then a first option; an invalid variant to a first option (the
   default 0 when allowed). Nil when no type is allowed."
   [chip caps staged current]
   (let [types (mapv :key (caps->type-options caps))
@@ -237,7 +237,7 @@
         {:type type :variant variant}))))
 
 (defn label->key
-  "Return the `:key` of the item of `options` labelled `label`, nil if none."
+  "Return `:key` of an item of `options` labelled `label`, nil if none."
   [options label]
   (:key (first (filter #(= label (:label %)) options))))
 
@@ -262,7 +262,7 @@
 ;;; Pure helpers: results and texts
 
 (defn set-type-outcome
-  "Judge the reply `r` of `driver/clone-set-sidtype!` for the requested SID
+  "Judge reply `r` of `driver/clone-set-sidtype!` for the requested SID
   type id `type-id`. Return `{:ok bool :text str}`. An OK status whose reply
   type differs from the request fails."
   [r type-id]
@@ -310,14 +310,14 @@
   (boolean (some #(contains? (:flags %) :skpico-u64) (vals caps-by))))
 
 (defn u64-line?
-  "True when the :clone-ui entry `entry` shows Ultimate64 firmware: by a
-  capabilities flag or by the line of a settings read. The flag stays clear
-  until the board knows the line."
+  "True when :clone-ui entry `entry` shows Ultimate64 firmware: by a
+  capabilities flag or by the line of a settings read. That flag stays clear
+  until the board knows its line."
   [entry]
   (boolean (or (true? (:u64fw entry)) (u64-caps? (:caps entry)))))
 
 (defn line-caps
-  "Return `caps` with the SID types the firmware line offers: no FMOpl when
+  "Return `caps` with SID types that the firmware line offers: no FMOpl when
   `u64?`."
   [caps u64?]
   (if (and u64? (:ok caps))
@@ -417,8 +417,8 @@
   "Shell of a clone chip section for `chip-key`. Keys of the argument map:
   `:chip-key`, `:config`, `:connection`, `:clone-ui` and `:hover-popup`.
   `:settings-view` (nil by default) is a fn of a map `{:chip-key :socket-key
-  :entry :config :connection :hover-popup :busy? :gate}` returning the node
-  of the chip settings, shown below the Sync row when the gate is open."
+  :entry :config :connection :hover-popup :busy? :gate}` returning a node
+  of chip settings, shown below a Sync row when the gate is open."
   [{:keys [chip-key config connection clone-ui hover-popup settings-view]}]
   (let [sockets    (sockets-with-chip connection chip-key)
         socket-key (selected-socket clone-ui connection chip-key)

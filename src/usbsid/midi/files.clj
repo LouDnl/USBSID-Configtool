@@ -90,7 +90,7 @@
 
 (defn patch-json
   "Return the usbsid-patch JSON text for patch data of a kind. Throw
-  ex-info when the data is not valid for the kind."
+  ex-info when data is not valid for the kind."
   [kind data & opts]
   (when-let [{:keys [reason field]} (pt/validate-data kind data)]
     (throw (ex-info (str "Illegal patch data: " (clojure.core/name reason))

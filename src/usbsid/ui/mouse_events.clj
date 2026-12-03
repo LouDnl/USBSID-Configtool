@@ -50,21 +50,27 @@
 
 ;; Anchors a Popup to a Node by horizontally centering it under the node's
 ;; top-left corner mapped to screen coords.
+(defn show-popup!
+  "Show `popup` above `node`. Skip a node without a window, as during a render
+  which creates the node anew: it has no screen position."
+  [^Popup popup ^Node node]
+  (let [bounds   (.getBoundsInLocal node)
+        ;; Anchor popup's bottom-left 4px above a button's top edge -
+        ;; combined with :anchor-location :window-bottom-left the popup
+        ;; grows upward and never overlaps its trigger (overlap would
+        ;; fire MOUSE_EXITED and cause a cursor-flicker loop).
+        node-pos (.localToScreen node
+                                 (* 0.5 (.getWidth bounds))
+                                 -4.0)]
+    (when node-pos
+      (.show popup node
+             (- (.getX node-pos) (* 0.5 popup-width))
+             (.getY node-pos)))))
+
 (def prop-shown-on
   (fx/make-prop
    (mutator/adder-remover
-    (fn [^Popup popup ^Node node]
-      (let [bounds   (.getBoundsInLocal node)
-            ;; Anchor popup's bottom-left 4px above the button's top edge -
-            ;; combined with :anchor-location :window-bottom-left the popup
-            ;; grows upward and never overlaps the trigger (overlap would
-            ;; fire MOUSE_EXITED and cause a cursor-flicker loop).
-            node-pos (.localToScreen node
-                                     (* 0.5 (.getWidth bounds))
-                                     -4.0)]
-        (.show popup node
-               (- (.getX node-pos) (* 0.5 popup-width))
-               (.getY node-pos))))
+    show-popup!
     (fn [^Popup popup _]
       (.hide popup)))
    lifecycle/dynamic))

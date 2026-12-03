@@ -37,13 +37,17 @@
   "Will drive you to the chiptune garden!"
   (:require
    [clojure.string :as string]
+   [usbsid.boards :as boards]
    [usbsid.logging :as logging]
    [usbsid.state :as state]
    [usbsid.net :as net]
    [usbsid.sid.bus :as bus]
-   [usbsid.config-model :as model])
+   [usbsid.config-model :as model]
+   [usbsid.window-prefs :as w-prefs])
   (:import
-   [usbsid USBSID USBSIDDevice Config$Cfg Config$CLK Cmd]))
+   [java.util.concurrent.locks ReentrantLock]
+   [usbsid USBSID USBSIDDevice USBSIDDevice$DeviceInfo
+    Config$Cfg Config$CLK Cmd]))
 
 
 ;;; Only just this once, I promise!
@@ -274,7 +278,7 @@
      [0x7 (if (get-in cfg [:asid :enabled]) 1 0) 0] ; 17
      [0x8 (if (get-in cfg [:midi :enabled]) 1 0) 0] ; 18
      ; BOARD_FMOPL: buffer[2] = enabled, buffer[3] = SID number 1~4. The firmware
-     ; assigns FMOpl by SID number, enabled with SID number 0 clears the assignment.
+     ; assigns FMOpl by SID number, enabled with SID number 0 clears that assignment.
      [0x9 (if (get-in cfg [:fmopl :enabled]) 1 0)
       (if (get-in cfg [:fmopl :enabled]) (max 0 (min 4 (or (get-in cfg [:fmopl :sidno]) 0))) 0)] ; 19
      [0xA (if (:stereo-en cfg) 1 0) 0] ; 20
@@ -292,7 +296,7 @@
   "SET_CONFIG triples for one legacy-firmware socket.
    `section` = 0x1 (s1) or 0x2 (s2). Drops chip writes whose flat key has
    no legacy {chiptype, clonetype} mapping (`:arm2sid`, `:pdsid`, `:backsid`,
-   `:sidemu`) - those would silently no-op on the firmware. Caller logs the
+   `:sidemu`) - those would silently no-op on firmware. Caller logs this
    drop via the writer-level guard in `send-config!`."
   [section sock]
   (let [chip-key (:chiptype sock)
@@ -339,7 +343,7 @@
 (defn filter-supported-commands
   "Drop SET_CONFIG triples the firmware does not know. Item 0x11 (BOARD_RXRING)
    needs firmware newer than 0.8.1. Item 0x13 (BOARD_EMUAPP) needs firmware
-   newer than the last release and the emulator feature bit. The two-arity
+   newer than the last release and its emulator feature bit. The two-arity
    form has no features byte and drops item 0x13."
   ([fw-version cmds]
    (filter-supported-commands fw-version nil cmds))
@@ -448,16 +452,27 @@
        (= (Byte/toUnsignedInt (aget buf (+ off 1)))   0x7F)
        (= (Byte/toUnsignedInt (aget buf (+ off 63)))  0xFF)))
 
+(defonce ^{:private true
+           :doc "True after a request without a reply on the open board."}
+  request-failed (atom false))
+
+(defn- note-request-failed!
+  "Mark an open board's link as failed. Call it on no reply to a command
+  every connected board answers."
+  []
+  (when (= :connected (get-in @state/*state [:connection :status]))
+    (reset! request-failed true)))
+
 (defn- do-read-config
   "Read the complete configuration and return a 64-byte Byte array.
    v0.7+ firmware sends a single 64-byte packet. v0.5/v0.6 firmware
    (`config.c` `case READ_CONFIG`) loops `write_back_data(64)` four times,
-   sending 4 × 64-byte packets back-to-back. The valid header is in the
-   FIRST packet but the host's IN endpoint can deliver them in any order
-   depending on URB queueing - if the host reads only one 64-byte URB it
-   may land on the trailing zero packet and the parsed config silently
+   sending 4 × 64-byte packets back-to-back. A valid header is in the
+   FIRST packet but a host's IN endpoint can deliver them in any order
+   depending on URB queueing - if a host reads only one 64-byte URB it
+   may land on a trailing zero packet and a parsed config silently
    reads as all zeroes. Drain the full 4-packet window on legacy boards
-   and scan 64-byte slices for the valid `[0x30 0x7F ... 0xFF]` header."
+   and scan 64-byte slices for a valid `[0x30 0x7F ... 0xFF]` header."
   [fw-line]
   (let [read-len (if (= fw-line :legacy) 256 64)
         result   (.USBSID_rwconfigcommand
@@ -508,7 +523,7 @@
   []
   (read-version "Read FW version" (.get Config$Cfg/USBSID_VERSION) "0.0.0-ERROR"))
 
-;; US_FEATURES has no constant in the Java driver enum, use the raw command byte
+;; US_FEATURES has no constant in the Java driver enum, use its raw command byte
 (def features-cmd 0x82)
 
 (defn- do-read-features
@@ -523,6 +538,138 @@
                (into-array Byte [(byte 0)]))]
       (when (and raw (pos? (alength ^bytes raw)))
         (Byte/toUnsignedInt (aget ^bytes raw 0))))))
+
+;;; Board selection
+
+;; Every Java call of this section sits in a jv-* fn, tests redefine those.
+
+(defn- jv-windows? [] (USBSIDDevice/isWinblows))
+
+(defn- jv-setdriver [backend] (USBSIDDevice/setdriver_USBSID backend))
+
+(defn- jv-enumerate [] (USBSIDDevice/enumerate_USBSID))
+
+(defn- jv-getserial [] (USBSIDDevice/getserial_USBSID))
+
+(defn- jv-settarget [serial] (USBSIDDevice/settargetserial_USBSID serial))
+
+;; Read a driver flag, no USB traffic
+(defn- jv-device-lost? [] (USBSIDDevice/isDeviceLost))
+
+(defn- jv-exit [] (.USBSID_exit ^USBSID @drv-atom))
+
+(defn- jv-sendconfig-arg
+  "Send config command byte `cmd` with argument byte `arg`."
+  [cmd arg]
+  (.USBSID_sendconfigcommand ^USBSID @drv-atom (int cmd)
+                             (into-array Byte [(cfg-byte arg)])))
+
+(defn- jv-sendconfig
+  "Send config command byte `cmd` with one zero argument."
+  [cmd]
+  (jv-sendconfig-arg cmd 0))
+
+(defn- jv-bootloader []
+  (USBSIDDevice/sendCommand (.get Cmd/BOOTLOADER) (into-array Byte [])))
+
+(defonce ^{:private true
+           :tag     ReentrantLock
+           :doc     "Serialise enumeration, board open and board close."}
+  board-io (ReentrantLock.))
+
+(defmacro ^:private with-board-io
+  "Run `body` while holding `board-io`, wait for it."
+  [& body]
+  `(do (.lock board-io)
+       (try ~@body (finally (.unlock board-io)))))
+
+(defn- usb-backend
+  "Return Java driver backend name of the host platform."
+  []
+  (if (jv-windows?) "libusb-winusb" "usbx"))
+
+(defn- device-info->board
+  "Convert a driver DeviceInfo to a board map with both labels."
+  [^USBSIDDevice$DeviceInfo info]
+  (let [board {:serial  (.serial info)
+               :product (.product info)
+               :bus     (.bus info)
+               :port    (.portPathString info)
+               :index   (.index info)}]
+    (assoc board
+           :label       (boards/board-label board)
+           :short-label (boards/short-board-label board))))
+
+(defn list-boards
+  "Return the attached boards in bus and port order as a vector of maps
+  {:serial :product :bus :port :index :label :short-label}. Unreadable strings
+  are empty. Open each board briefly to read the strings, claim none."
+  []
+  ; Windows: the driver default lists through UsbDk, select a connect backend
+  (when (jv-windows?)
+    (jv-setdriver (usb-backend)))
+  (mapv device-info->board (jv-enumerate)))
+
+(defn- log-opened-serial!
+  "Log serial number of the open board."
+  []
+  (let [serial (jv-getserial)]
+    (state/log! (str "Opened board serial: "
+                     (if (string/blank? serial) "unreadable" serial)))))
+
+(defn- remembered-serial
+  "Return saved serial of the last connected board, nil without one."
+  []
+  (:serial (w-prefs/get-pref :last-board nil)))
+
+(defonce ^{:private true
+           :doc "Message of the last listing failure, nil after a success."}
+  scan-error (atom nil))
+
+(defn- scan-boards!
+  "List boards into the state and update their selection, write on a change
+  only. A failed listing keeps the previous list, a repeated failure is logged
+  once, a pending board choice too. Return that list in the state."
+  []
+  (try
+    (let [found      (list-boards)
+          remembered (remembered-serial)
+          update-fn  (fn [{:keys [selected]}]
+                       {:detected found
+                        :selected (boards/refreshed-selection found selected
+                                                              remembered)})
+          current    (:boards @state/*state)]
+      (when (not= current (update-fn current))
+        (swap! state/*state update :boards update-fn)
+        (let [fresh (update-fn current)
+              text  (fn [{:keys [detected selected]}]
+                      (boards/choice-message detected selected remembered))
+              msg   (text fresh)]
+          (when (and msg (not= msg (text current)))
+            (state/log! msg))))
+      (reset! scan-error nil))
+    (catch Throwable t
+      (let [msg (str "List boards error: " (.getName (class t))
+                     " - " (.getMessage t))]
+        (when (not= msg @scan-error)
+          (reset! scan-error msg)
+          (logging/severe "List boards error" t)
+          (state/log! msg)))))
+  (get-in @state/*state [:boards :detected]))
+
+(defn- remember-board!
+  "Select an open board and save it as the last board. Skip an unreadable
+  serial. `detected` supplies the label."
+  [detected]
+  (let [serial (jv-getserial)]
+    (when-not (string/blank? serial)
+      (let [board (or (first (filter #(boards/same-board? % {:serial serial})
+                                     detected))
+                      {:serial serial})]
+        (swap! state/*state assoc-in [:boards :selected] (:serial board))
+        (w-prefs/set-pref! :last-board
+                           {:serial (:serial board)
+                            :label  (boards/board-label board)})))))
 
 ;;; Public driver API
 
@@ -559,6 +706,8 @@
       (state/log! "Reading configuration")
       (let [fw-line (current-fw-line)
             result  (read-with-retry #(do-read-config fw-line) valid-config-response? 3 50)]
+        (when (nil? result)
+          (note-request-failed!))
         (if (valid-config-response? result)
           (let [cfg (parse-config-bytes fw-line result)]
             (swap! state/*state assoc :config cfg :dirty false)
@@ -583,57 +732,280 @@
   (boolean (and (valid-fw-version? fw)
                 (not= :unknown (state/fw-version->line fw)))))
 
-(defn connect!
-  "Connect to USBSID-Pico"
+(defn refresh-boards!
+  "List attached boards into the state, in a future. Do nothing while a
+  board is open."
   []
+  (with-driver "Refresh boards"
+    (fn []
+      (with-board-io
+        (when-not (connected?)
+          (scan-boards!))))))
+
+(defn- open-board!
+  "Open a target board of the Java driver and read versions, features and
+  config. Return true on a successful open."
+  []
+  (reset! drv-atom (USBSID.))
+  (state/log! "Connecting to USBSID-Pico")
+  (let [backend (usb-backend)
+        _       (jv-setdriver backend)
+        _       (state/log! (str "Backend set: " backend " - calling USBSID_init"))
+        t0      (System/currentTimeMillis)
+        result  (.USBSID_init @drv-atom)
+        elapsed (- (System/currentTimeMillis) t0)
+        _       (state/log! (format "USBSID_init returned %d in %dms" result elapsed))]
+    (if (zero? result)
+      (let [_   (log-opened-serial!)
+            fw  (let [f (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50)]
+                  (if (valid-fw-version? f)
+                    f
+                    (do (Thread/sleep 250) ; board may still be settling, retry once
+                        (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50))))
+            pcb (read-with-retry #(do-read-pcbversion) valid-pcb-version? 3 50)]
+        (state/set-connection! :connected fw pcb)
+        (when-let [feats (try (do-read-features fw)
+                              (catch Exception e
+                                (state/log! (str "Read features error: " (.getMessage e)))
+                                nil))]
+          (swap! state/*state assoc-in [:connection :features] feats)
+          (state/log! (format "Firmware features: 0x%02X" feats)))
+        (state/log! (format "Connected! FW: v%s PCB: v%s"
+                            (or fw "unknown") (or pcb "unknown")))
+        (when (= (current-fw-line) :legacy)
+          (state/log!
+           "Legacy firmware mode (v0.5/v0.6) - flipped / mixed / socket_change_detect / preset_auto_detect controls disabled"))
+        (if (config-read-ready? fw)
+          @(read-config!)
+          (state/log! "Config read skipped: firmware version unknown"))
+        ; ignore reads without a reply during the open
+        (reset! request-failed false)
+        true)
+      (do (state/set-connection! :disconnected nil nil)
+          (state/log! "Connection failed - device not found")
+          false))))
+
+(defn cancel-reconnect!
+  "Drop a pending automatic reconnect. Return true when one was pending."
+  []
+  (let [[old _] (swap-vals! state/*state dissoc :reconnect)]
+    (when (:reconnect old)
+      (state/log! "Automatic reconnect cancelled")
+      true)))
+
+(defn connect!
+  "Connect to USBSID-Pico: list all boards, open a selected one, or the only
+  one, and save it as last board. Cancel a pending automatic reconnect."
+  []
+  (cancel-reconnect!) ; cancel at once: an attempt may hold board-io
   (with-driver "Connect"
     (fn []
-      (reset! drv-atom (USBSID.))
-      (state/log! "Connecting to USBSID-Pico")
-      (let [backend (if (USBSIDDevice/isWinblows) "libusb-winusb" "usbx")
-            _       (USBSIDDevice/setdriver_USBSID backend)
-            _       (state/log! (str "Backend set: " backend " - calling USBSID_init"))
-            t0      (System/currentTimeMillis)
-            result  (.USBSID_init @drv-atom)
-            elapsed (- (System/currentTimeMillis) t0)
-            _       (state/log! (format "USBSID_init returned %d in %dms" result elapsed))]
-        (if (zero? result)
-          (let [fw  (let [f (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50)]
-                      (if (valid-fw-version? f)
-                        f
-                        (do (Thread/sleep 250) ; board may still be settling, retry once
-                            (read-with-retry #(do-read-fwversion) valid-fw-version? 3 50))))
-                pcb (read-with-retry #(do-read-pcbversion) valid-pcb-version? 3 50)]
-            (state/set-connection! :connected fw pcb)
-            (when-let [feats (try (do-read-features fw)
-                                  (catch Exception e
-                                    (state/log! (str "Read features error: " (.getMessage e)))
-                                    nil))]
-              (swap! state/*state assoc-in [:connection :features] feats)
-              (state/log! (format "Firmware features: 0x%02X" feats)))
-            (state/log! (format "Connected! FW: v%s PCB: v%s"
-                                (or fw "unknown") (or pcb "unknown")))
-            (when (= (current-fw-line) :legacy)
-              (state/log!
-               "Legacy firmware mode (v0.5/v0.6) - flipped / mixed / socket_change_detect / preset_auto_detect controls disabled"))
-            (if (config-read-ready? fw)
-              @(read-config!)
-              (state/log! "Config read skipped: firmware version unknown")))
-          (do (state/set-connection! :disconnected nil nil)
-              (state/log! "Connection failed - device not found")))))))
+      (with-board-io
+        (cancel-reconnect!)
+        (when-not (= :connected (get-in @state/*state [:connection :status]))
+          (let [selected (get-in @state/*state [:boards :selected])
+                detected (scan-boards!)
+                {:keys [target refuse]}
+                (boards/connect-plan detected selected (remembered-serial))]
+            (if refuse
+              (state/log! refuse)
+              (do
+                ; the driver keeps its target between opens: set it every time
+                (jv-settarget target)
+                (when (open-board!)
+                  (remember-board! detected))))))))))
+
+(defn- close-board!
+  "Close an open board and reset the connection state. The caller holds
+  `board-io`."
+  []
+  (state/log! "Disconnecting")
+  ; Don't care for Exceptions on disconnect, stops flow otherwise
+  (try (jv-exit) (catch Exception _ nil))
+  (state/set-connection! :disconnected nil nil) ; Will also set config-loaded to nothing
+  (swap! state/*state dissoc :net :net-ui)
+  (reset! drv-atom nil)
+  (reset! request-failed false)
+  (state/log! "Disconnected."))
 
 (defn disconnect!
-  "Disconnect from USBSID-Pico"
+  "Disconnect from USBSID-Pico. Cancel a pending automatic reconnect."
   []
-  (with-driver "Disconnect"
-    (fn []
-      (state/log! "Disconnecting")
-      ; Don't care for Exceptions on disconnect, stops flow otherwise
-      (try (.USBSID_exit @drv-atom) (catch Exception _ nil))
-      (state/set-connection! :disconnected nil nil) ; Will also set config-loaded to nothing
-      (swap! state/*state dissoc :net :net-ui)
-      (reset! drv-atom nil)
-      (state/log! "Disconnected."))))
+  (let [cancelled? (cancel-reconnect!)] ; cancel at once: an attempt may hold board-io
+    (with-driver "Disconnect"
+      (fn []
+        (with-board-io
+          (let [late? (cancel-reconnect!)]
+            ; skip the close after a cancelled wait without a board
+            (when (or (connected?) (not (or cancelled? late?)))
+              (close-board!))))))))
+
+
+;;; Link monitor: board refresh, lost link and automatic reconnect
+
+;; Run `link-tick!` once per `tick-ms` off the FX thread. Keep the pending
+;; reconnect at state :reconnect as {:id :serial :from :deadline}. Never wait
+;; for a board to return while holding `board-io`.
+
+(def tick-ms
+  "Period of `link-tick!` in ms."
+  1000)
+
+(def ^:private refresh-ticks
+  "Ticks between two board listings while not connected."
+  5)
+
+(def ^:private reconnect-settle-ms
+  "Wait before the first reconnect attempt: a rebooting board stays listed for
+  a short while."
+  2000)
+
+(def ^:private reconnect-timeout-ms
+  "Longest wait for a board to return."
+  20000)
+
+(defonce ^:private refresh-countdown (atom refresh-ticks))
+
+(defonce ^:private reconnect-ids (atom 0))
+
+(defn- now-ms
+  "Monotonic time in ms."
+  []
+  (quot (System/nanoTime) 1000000))
+
+(defn- await-board!
+  "Arm an automatic reconnect to the board with serial `serial`. A blank serial
+  arms nothing."
+  [serial]
+  (if (string/blank? serial)
+    (state/log! "Board serial unreadable, no automatic reconnect")
+    (let [now (now-ms)]
+      (swap! state/*state assoc :reconnect
+             {:id       (swap! reconnect-ids inc)
+              :serial   serial
+              :from     (+ now reconnect-settle-ms)
+              :deadline (+ now reconnect-timeout-ms)})
+      (state/log! (format "Waiting up to %d s for board %s"
+                          (quot reconnect-timeout-ms 1000) serial)))))
+
+(defn- close-and-await!
+  "Close the open board and wait for it to return. Do nothing without a
+  connection. The caller holds `board-io`."
+  []
+  (when (= :connected (get-in @state/*state [:connection :status]))
+    ; read its serial first, the driver forgets it on close
+    (let [serial (try (jv-getserial) (catch Throwable _ nil))]
+      (close-board!)
+      (await-board! serial))))
+
+(defn- reconnect-after-reboot!
+  "Close the rebooting board and wait for it to return."
+  []
+  (with-board-io
+    (close-and-await!)))
+
+(defn- reconnect-current?
+  "True while the pending reconnect `id` is not cancelled or replaced."
+  [id]
+  (= id (get-in @state/*state [:reconnect :id])))
+
+(defn- reconnect-open!
+  "Open `board` for pending reconnect `id`. Close it again when the
+  reconnect was cancelled during opening. The caller holds `board-io`."
+  [id {:keys [serial]} detected]
+  (state/log! (str "Reconnecting to board " serial))
+  (try
+    ; target the exact serial, with a single attached board too
+    (jv-settarget serial)
+    (open-board!)
+    (catch Throwable t
+      (logging/severe "Reconnect error" t)
+      (state/log! (str "Reconnect error: " (.getName (class t))
+                       " - " (.getMessage t)))))
+  (cond
+    (= :connected (get-in @state/*state [:connection :status]))
+    (if (reconnect-current? id)
+      (do (swap! state/*state dissoc :reconnect)
+          (remember-board! detected)
+          (state/log! (str "Reconnected to board " serial)))
+      (close-board!))
+
+    ; close a half open board, it blocks a later open
+    (connected?)
+    (close-board!)))
+
+(defn- give-up-text
+  "Return a message for a reconnect to `serial` without success, `detected`
+  being the last board list."
+  [serial detected]
+  (let [seconds (quot reconnect-timeout-ms 1000)
+        others  (remove #(boards/same-board? % {:serial serial}) detected)]
+    (cond
+      (boards/reconnect-target detected serial)
+      (format "Board %s did not open within %d s, not reconnected" serial seconds)
+
+      (seq others)
+      (format "Board %s not found, %s attached" serial
+              (string/join ", " (map :label others)))
+
+      :else
+      (format "Board %s not found within %d s, not reconnected" serial seconds))))
+
+(defn- reconnect-step!
+  "Try the pending reconnect once, give up after its deadline. The caller holds
+  `board-io`."
+  []
+  (let [{:keys [id serial from deadline]} (:reconnect @state/*state)]
+    (when (and id (>= (now-ms) from))
+      (let [detected (scan-boards!)
+            board    (boards/reconnect-target detected serial)]
+        (when (and board (reconnect-current? id))
+          (reconnect-open! id board detected))
+        (when (and (reconnect-current? id) (>= (now-ms) deadline))
+          (swap! state/*state dissoc :reconnect)
+          (state/log! (give-up-text serial detected)))))))
+
+(defn- link-lost?
+  "True when an open board stopped answering: the driver flag or a failed
+  request."
+  []
+  (boolean (or @request-failed (jv-device-lost?))))
+
+(defn reset-link-monitor!
+  "Drop a pending reconnect and restart the refresh countdown."
+  []
+  (swap! state/*state dissoc :reconnect)
+  (reset! refresh-countdown refresh-ticks)
+  (reset! request-failed false)
+  (reset! scan-error nil))
+
+(defn link-tick!
+  "One step of the link monitor, skipped while `board-io` is busy. Connected:
+  on a lost link close the board and wait for it to return, never list
+  devices. Pending reconnect: try it. Else count down and list the boards.
+  Log and swallow every error: a throw ends a scheduled task."
+  []
+  (try
+    (when (.tryLock board-io)
+      (try
+        (cond
+          (connected?)
+          (do (reset! refresh-countdown refresh-ticks)
+              (when (and (= :connected (get-in @state/*state [:connection :status]))
+                         (link-lost?))
+                (state/log! "Connection to the board lost")
+                (close-and-await!)))
+
+          (:reconnect @state/*state)
+          (do (reset! refresh-countdown refresh-ticks)
+              (reconnect-step!))
+
+          (not (pos? (swap! refresh-countdown dec)))
+          (do (reset! refresh-countdown refresh-ticks)
+              (scan-boards!)))
+        (finally (.unlock board-io))))
+    (catch Throwable t
+      (logging/severe "Link monitor error" t))))
 
 (defn single-config-item
   "Build the one-item config map for `path`/`value`. Merge the paired state
@@ -734,12 +1106,9 @@
   (with-driver "Save+reboot"
     (fn []
       (state/log! "Saving and rebooting board")
-      (.USBSID_sendconfigcommand
-       @drv-atom
-       (bit-and (.get Config$Cfg/SAVE_CONFIG) 0xff)
-       (into-array Byte [(cfg-byte 0)]))
-      (disconnect!)
-      (state/log! "Saved. Board rebooting - reconnect when ready."))))
+      (jv-sendconfig (bit-and (.get Config$Cfg/SAVE_CONFIG) 0xff))
+      (state/log! "Saved. Board rebooting.")
+      (reconnect-after-reboot!))))
 
 (defn reset-config!
   "Send a reset config to default command to USBSID-Pico"
@@ -932,29 +1301,26 @@
       (.USBSID_resetallregisters @drv-atom)
       (state/log! "SID registers reset."))))
 
-;; LINK_CLOCK has no constant in the Java driver enum, use the raw command byte
+;; LINK_CLOCK has no constant in the Java driver enum, use its raw command byte
 (def link-clock-cmd 0x84)
 
 (defn set-clock-link!
   "Enable or disable the clock link (LINK_CLOCK 0x84). The firmware only saves
-   and reboots when the value changes; disconnect on a changed value."
+   and reboots when its value changes; disconnect on a changed value and wait
+   for the board to return."
   [enabled]
   (with-driver "Clock link"
     (fn []
       (let [new (if enabled 1 0)
             old (if (get-in @state/*state [:config :clock-link]) 1 0)]
         (state/log! (str "Setting clock link " (if enabled "ON" "OFF")))
-        (.USBSID_sendconfigcommand
-         @drv-atom
-         link-clock-cmd
-         (into-array Byte [(cfg-byte new)]))
+        (jv-sendconfig-arg link-clock-cmd new)
         (when (not= new old)
           (state/log! "Clock link changed, board saves and reboots (USB will disconnect)")
           (Thread/sleep 100)
-          (disconnect!)
-          (state/log! "Board rebooting. Reconnect when ready."))))))
+          (reconnect-after-reboot!))))))
 
-;; MIDI state and C64 MIDI app commands. The firmware sends no reply: log
+;; MIDI state and C64 MIDI app commands. Firmware sends no reply: log
 ;; the send only. C64 app ids have no constant in the Java driver enum.
 (def start-c64-midiapp-cmd   0x6D)
 (def stop-c64-midiapp-cmd    0x6E)
@@ -962,7 +1328,7 @@
 
 (defn- send-gated!
   "Send command byte `cmd` with one zero argument when the connection supports
-   capability `cap`. Log the send, or the refusal. Return a future of true
+   capability `cap`. Log the send, or its refusal. Return a future of true
    when sent, false when refused."
   [label cap cmd]
   (with-driver label
@@ -1010,7 +1376,7 @@
   []
   (send-gated! "Restart C64 MIDI app" :c64-app restart-c64-midiapp-cmd))
 
-;; Network commands. Writes have no reply. The PSK stays inside the frame
+;; Network commands. Writes have no reply. A PSK stays inside a frame
 ;; vector of one apply call: it never reaches state or the log.
 
 (defn- net-supported?
@@ -1029,8 +1395,12 @@
   "Read 0x7A, 0x70 and 0x7B, store the merged map at state :net and return
    it. Return nil when the netcfg reply stays invalid."
   []
-  (let [cfg (read-with-retry #(net/parse-netcfg (read-raw net/cmd-read-netcfg))
-                             some? 3 50)]
+  (let [reply (atom nil)
+        cfg   (read-with-retry #(net/parse-netcfg
+                                 (reset! reply (read-raw net/cmd-read-netcfg)))
+                               some? 3 50)]
+    (when (and (nil? cfg) (nil? @reply))
+      (note-request-failed!))
     (if cfg
       (let [status (net/parse-status (read-raw net/cmd-wifi-status))
             ip     (net/parse-ip (read-raw net/cmd-wifi-read-ip))
@@ -1060,7 +1430,7 @@
         (net-refused "Read network")))))
 
 (defn apply-net!
-  "Apply the staged network `form` (see usbsid.net/apply-plan): send the
+  "Apply a staged network `form` (see usbsid.net/apply-plan): send the
    changed fields in order, WIFI_APPLY last, then re-read. Return a future
    of true when frames were sent, false when refused or nothing changed."
   [form]
@@ -1123,12 +1493,9 @@
   (with-driver "Reset MCU"
     (fn []
       (state/log! "Resetting MCU (USB will disconnect)")
-      (.USBSID_sendconfigcommand
-       @drv-atom
-       (bit-and (.get Config$Cfg/RESET_USBSID) 0xff)
-       (into-array Byte [(cfg-byte 0)]))
-      (disconnect!)
-      (state/log! "MCU reset. Reconnect when ready."))))
+      (jv-sendconfig (bit-and (.get Config$Cfg/RESET_USBSID) 0xff))
+      (state/log! "MCU reset.")
+      (reconnect-after-reboot!))))
 
 (defn bootloader!
   "Send restart too bootloader command to USBSID-Pico"
@@ -1136,8 +1503,11 @@
   (with-driver "Bootloader"
     (fn []
       (state/log! "Entering bootloader mode (USB will disconnect)")
-      (USBSIDDevice/sendCommand (.get Cmd/BOOTLOADER) (into-array Byte []))
-      (disconnect!)
+      ; hold board-io across both calls to prevent a lost link report
+      (with-board-io
+        (jv-bootloader)
+        (cancel-reconnect!)
+        (close-board!))
       (state/log! "Board in bootloader mode. Flash new firmware, then reconnect."))))
 
 (def ^:private preset->cfg
@@ -1229,7 +1599,7 @@
 
 (defn features
   "Read the firmware feature bits (US_FEATURES). Return 0..255, or nil when
-  the firmware predates the command, no board is open or the read fails."
+  firmware predates this command, no board is open or the read fails."
   []
   (when (model/fw-at-least? (get-in @state/*state [:connection :fw-version]) [0 8 0])
     (try
@@ -1238,13 +1608,13 @@
       (catch Exception _ nil))))
 
 (defn clone-supported?
-  "Return true when feature bits `feats` (default: read from the board) have
+  "Return true when feature bits `feats` (default: read from a board) have
   the clone chip bit set."
   ([] (clone-supported? (features)))
   ([feats]
-   (boolean (and (integer? feats)
-                 (<= 0 feats 0xFF)
-                 (pos? (bit-and (long feats) clone-feature-bit))))))
+   (and (integer? feats)
+        (<= 0 feats 0xFF)
+        (pos? (bit-and (long feats) clone-feature-bit)))))
 
 (defn- clone-available?
   "Return true when a board is open and its feature bits include the clone
@@ -1310,6 +1680,8 @@
   []
   (try
     (let [raw (jv-configack)]
+      (when (nil? raw)
+        (note-request-failed!))
       (when (and raw (pos? (alength ^bytes raw)))
         (zero? (aget ^bytes raw 0))))
     (catch Exception _ nil)))
@@ -1325,7 +1697,7 @@
 
 (defn- clone-command!
   "Run `f` (returns a result map) under the bus lock. Return a refusal map
-  when the clone bit is clear or the bus is busy, and an error map when `f`
+  when its clone bit is clear or the bus is busy, and an error map when `f`
   throws. Never throw."
   [label f]
   (let [refuse (fn [reason msg]
@@ -1346,7 +1718,7 @@
   "Request SID type id `type` (2 8580, 3 6581, 4 FMOpl) with chip variant
   `variant` for SID `sid` of socket `socket` (CLONE_SET_SIDTYPE). Return a
   future of `{:ok :status :message}`, plus `:type :variant :persisted` on a
-  reply. The caller reads the board config back after an `:ok` result."
+  reply. The caller reads board config back after an `:ok` result."
   [socket sid type variant]
   (with-driver "Clone set SID type"
     (fn []
@@ -1396,7 +1768,7 @@
               (= :na (get-in socket [sid-key :type])))))))
 
 (defn- sync-result
-  "Return the `clone-sync!` result map of the four `statuses` and the board
+  "Return a `clone-sync!` result map of four `statuses` and the board
   `config`."
   [statuses config]
   (let [failing (first (for [[st pos] (map vector statuses sync-positions)
@@ -1416,13 +1788,13 @@
      :message  message}))
 
 (defn clone-sync!
-  "Push the board SID types to the clone chips of the sockets in bit mask
+  "Push SID types of the board to clone chips of sockets in bit mask
   `socket-mask` (bit 0 socket 1, bit 1 socket 2, 0 both) (CLONE_SYNC). Return
   a future of `{:ok :status :statuses :messages :message}`: `:statuses` holds
-  the four codes (socket 1 SID 1, socket 1 SID 2, socket 2 SID 1, socket 2
+  four codes (socket 1 SID 1, socket 1 SID 2, socket 2 SID 1, socket 2
   SID 2, 0xFF = not selected), `:status` the first failing code or 0, 8 when no
-  SID synced. A code of a SID absent from the board config is no failure.
-  Blocks up to 30 s. The caller reads the board config back afterwards."
+  SID synced. A code of a SID absent from board config is no failure.
+  Blocks up to 30 s. The caller reads board config back afterwards."
   [socket-mask]
   (with-driver "Clone sync"
     (fn []
@@ -1442,11 +1814,11 @@
                  result)))))))))
 
 ;; Raw bus adapter. The ring buffer is not used: a batch goes out as one
-;; packet, built like the driver thread builds it, through the same
+;; packet, built like a driver thread builds it, through an identical
 ;; asynchronous transfer.
 
 (def ^:private read-timeout-ms
-  "Wait for a SID read reply. The driver bounds a read at 1 s, the usbx
+  "Wait for a SID read reply. The driver bounds a read at 1 s, its usbx
   backend can add one transfer timeout slice (5 s)."
   1500)
 
@@ -1482,7 +1854,7 @@
                (unchecked-byte cycles)]))
 
 (defn clone-io
-  "Return the `io` map of `usbsid.sid.bus/run-plan!` for the open board.
+  "Return an `io` map of `usbsid.sid.bus/run-plan!` for the open board.
   Writes and delays are sent at once, one packet per call: `:flush!` has
   nothing to do. A read waits for its reply at most 1.5 s and returns nil on
   timeout or failure: after a timeout every later read of this map returns
@@ -1526,7 +1898,7 @@
          extra))
 
 (defn- board-gate
-  "Run the checks that need the board. Return a refusal map, or nil when the
+  "Run all checks that need the board. Return a refusal map, or nil when the
   chip may be accessed."
   [chip socket sid]
   (if-not (clone-available?)
@@ -1584,12 +1956,12 @@
 
 (defn run-clone-plan!
   "Run bus plan `plan` (see `usbsid.sid.bus`) on the chip `chip` (key) of SID
-  `sid` in socket `socket`. Refuse before any bus access when: the plan is
-  malformed or a session runs, the stored config fails `bus/can-run?`, the
-  firmware lacks the clone bit, the board capabilities are missing, not OK,
-  without the SID_OK flag or of another chip, or the config awaits an
-  acknowledge. Opts: `:base` chip base address (default: the SID address of
-  the stored config), `:ms-margin`, `:config` (default: the state config).
+  `sid` in socket `socket`. Refuse before any bus access when: a plan is
+  malformed or a session runs, stored config fails `bus/can-run?`,
+  firmware lacks a clone bit, board capabilities are missing, not OK,
+  without a SID_OK flag or of another chip, or the config awaits an
+  acknowledge. Opts: `:base` chip base address (default: SID address of
+  the stored config), `:ms-margin`, `:config` (default: current state config).
   Return a future of the `bus/run-plan!` result. A refusal has `:stage :gate`,
   `:error` (keyword) and `:message`, and a busy bus gives `:error :busy`."
   ([chip socket sid plan] (run-clone-plan! chip socket sid plan {}))

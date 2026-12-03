@@ -38,18 +38,18 @@
   "ARMSID and ARM2SID settings as `usbsid.sid.bus` plans: item table, filter
   encoding, read and write plans. Pure, no driver, no JavaFX.
 
-  Both chips take the same commands, ARM2SID at the SID address of each
+  Both chips take identical commands, ARM2SID at the SID address of each
   channel. Config mode opens with the letters `S I D` and an identity check
   (`N O`), and every plan ends with `$1d=$00`. A command is an argument in
   `$1f` followed by the command letter in `$1e`. A filter write sends all
-  four items plus the RAM save `$C0`. The flash save (`$CF`) and the type
+  four items plus the RAM save `$C0`. The flash save (`$CF`) and type
   command are never built and `check-plan` refuses them.
 
   ARM2SID emulation mode and address map are read only, queried through SID 1
   with command `M` and argument `M`, `X`, `L` or `H`. Any other argument
   under command `M` writes the memory map and `check-plan` refuses it. The
-  address map shows the vendor configurator view of the emulation mode and
-  the pin connection, `memory-note` names the stored values."
+  address map shows a vendor configurator view of its emulation mode and
+  pin connection, `memory-note` names stored values."
   (:require
    [clojure.string :as string]
    [usbsid.sid.items :as items]))
@@ -64,19 +64,20 @@
 
 (def items
   "List the settings of one SID or channel. Filter items hold `:item` (order
-  on the wire), `:add` (offset of the value) and `:base` (argument bits)."
+  on wire), `:add` (value offset), `:base` (argument bits) and
+  `:repair` (writable while a stored value is outside the range)."
   [{:id :type :label "Fundamental mode" :kind :enum :range [0 1]
     :labels ["6581" "8580"] :ro true}
    {:id :strength-6581 :label "6581 filter strength" :kind :enum :range [0 14]
-    :labels strength-labels :item 0 :add 7 :base 0x80}
+    :labels strength-labels :item 0 :add 7 :base 0x80 :repair true}
    {:id :lowest-6581 :label "6581 lowest filter freq" :kind :enum :range [0 2]
-    :labels ["150 Hz" "215 Hz" "310 Hz"] :item 1 :add 1 :base 0x90}
+    :labels ["150 Hz" "215 Hz" "310 Hz"] :item 1 :add 1 :base 0x90 :repair true}
    {:id :central-8580 :label "8580 central filter freq" :kind :enum :range [0 6]
     :labels ["12 kHz" "10 kHz" "8 kHz" "6 kHz" "5 kHz" "4 kHz" "3 kHz"]
-    :item 2 :add 3 :base 0xA0}
+    :item 2 :add 3 :base 0xA0 :repair true}
    {:id :lowest-8580 :label "8580 lowest filter freq" :kind :enum :range [0 6]
     :labels ["30 Hz" "~45 Hz" "~70 Hz" "100 Hz" "~150 Hz" "~220 Hz" "330 Hz"]
-    :item 3 :add 3 :base 0xB0}
+    :item 3 :add 3 :base 0xB0 :repair true}
    {:id :fw-version :label "Firmware version" :kind :text :ro true}])
 
 (def filter-items
@@ -86,8 +87,8 @@
 (def ^:private map-labels ["None" "SID L" "SID R" "SFX" "SID M"])
 
 (def memory-items
-  "List the read only ARM2SID memory map settings. `:query` names the reply
-  pair, `:byte` its byte (0 or 1), `:mask` and `:shift` the value bits."
+  "List read only ARM2SID memory map settings. `:query` names the reply
+  pair, `:byte` its byte (0 or 1), `:mask` and `:shift` its value bits."
   (into
    [{:id :emulation :label "Emulation mode" :query :m :byte 0 :mask 0x03 :shift 0
      :labels ["SID" "SFX" "SFX+SID"]}
@@ -119,7 +120,7 @@
     (bit-or (bit-and (- v add) 15) base)))
 
 (defn decode-filter
-  "Return the value of filter item number `n` from the query bytes `p` and
+  "Return value of filter item number `n` from query bytes `p` and
   `q`, nil when it is outside the item range."
   [n p q]
   (let [{:keys [add] [_ hi] :range} (nth filter-items n)
@@ -129,8 +130,8 @@
     (when (<= v hi) v)))
 
 (defn- middle
-  "Return the middle value of filter item `item`, shown by the vendor
-  configurator for a nibble outside the item range."
+  "Return middle value of filter item `item`, shown by the vendor
+  configurator for a nibble outside its range."
   [{[_ hi] :range}]
   (quot hi 2))
 
@@ -148,8 +149,8 @@
     (and major minor)   (assoc :fw-version (format "%d.%d" major minor))))
 
 (defn filter-note
-  "Return the note naming the filter items of `image` stored outside their
-  range with the value the vendor configurator shows, nil when there is none."
+  "Return a note naming filter items of `image` stored outside their
+  range with values that the vendor configurator shows, nil when there is none."
   [{:keys [p q]}]
   (when (and p q)
     (when-let [parts (seq (for [{:keys [item label labels] :as it} filter-items
@@ -182,13 +183,13 @@
 (def ^:private emu-both 2)
 
 (defn- error-reply?
-  "True for the error reply of memory query `query`: `E` in the first byte of
+  "True for an error reply of memory query `query`: `E` in a first byte of
   query `:m`, `E R` for the others."
   [query [p q]]
   (and (= reply-e p) (or (= :m query) (= reply-r q))))
 
 (defn- memory-value
-  "Return the value of memory item `item` in register image `image`, nil
+  "Return value of memory item `item` in register image `image`, nil
   without a reply, on an error reply or outside the labels."
   [{:keys [mem]} {:keys [id query mask shift labels] n :byte}]
   (when-let [reply (get mem query)]
@@ -212,14 +213,14 @@
   (memory-value image (items/item memory-items :connection)))
 
 (defn- sid-slots
-  "Return the number of SID slots of pin connection `socket`, the slots above
+  "Return number of SID slots of pin connection `socket`, any slots above
   are sfx slots."
   [socket]
   (if (= 1 socket) 4 6))
 
 (defn shown-map
-  "Return the map value the vendor configurator shows for map item `item` in
-  `image`, from the pin connection, the emulation mode and the stored nibble.
+  "Return a map value that the vendor configurator shows for map item `item` in
+  `image`, from pin connection, emulation mode and stored nibble.
   Nil for another item or a missing value."
   [image {:keys [slot] :as item}]
   (let [stored (when slot (stored-map image item))
@@ -239,7 +240,7 @@
           :else                                        map-none)))))
 
 (defn- dimmed?
-  "True for a memory item the vendor configurator dims in the emulation mode
+  "True for a memory item that the vendor configurator dims in an emulation mode
   of `image`."
   [image {:keys [id slot] :as item}]
   (let [emu    (emulation-mode image)
@@ -256,8 +257,8 @@
 
 (defn- memory-text
   "Return the display text of memory item `item` in `image`. A map slot shows
-  the vendor configurator view when the emulation mode and the pin connection
-  are known. An unexplained reply shows the nibble of a map slot, the byte of
+  a vendor configurator view when emulation mode and pin connection
+  are known. An unexplained reply shows the nibble of a map slot, a byte of
   an error reply."
   [{:keys [mem] :as image} {:keys [query mask shift labels] n :byte :as item}]
   (if-let [v (or (shown-map image item) (memory-value image item))]
@@ -269,13 +270,22 @@
                 byte
                 (bit-shift-right (bit-and byte mask) shift))))))
 
+(def ^:private socket-labels
+  "Row labels of the two map slots of pin connection `socket`."
+  {:map0 "SID/1 (map0)" :map4 "SID/2 (map4)"})
+
 (defn memory-rows
   "Return `[{:id :label :text} ...]` of the memory map settings read into
-  `image`, empty without a memory reply."
+  `image`, empty without a memory reply. Pin connection `socket` lists two
+  sockets in place of the eight C64 addresses."
   [{:keys [mem] :as image}]
-  (vec (for [{:keys [id label query] :as item} memory-items
-             :when (get mem query)]
-         {:id id :label label :text (memory-text image item)})))
+  (let [socket? (= 1 (connection-value image))]
+    (vec (for [{:keys [id label query slot] :as item} memory-items
+               :when (and (get mem query)
+                          (or (not socket?) (nil? slot) (socket-labels id)))]
+           {:id    id
+            :label (or (when socket? (socket-labels id)) label)
+            :text  (memory-text image item)}))))
 
 (defn emulation-mode
   "Return the emulation mode of `image` (0 SID, 1 SFX, 2 SFX+SID), nil when
@@ -288,9 +298,9 @@
 (def ^:private connection-names ["wire" "socket"])
 
 (defn memory-note
-  "Return the note on the memory map of `image`, nil when there is none: the
-  map slots storing another value than the vendor configurator shows, and the
-  settings it dims in the emulation mode."
+  "Return a note on a memory map of `image`, nil when there is none:
+  map slots storing another value than a vendor configurator shows, and
+  settings it dims in an emulation mode."
   [image]
   (let [mode    (emulation-mode image)
         socket  (connection-value image)
@@ -316,9 +326,9 @@
     (when (seq parts) (string/join "; " parts))))
 
 (defn right-channel-text
-  "Return the text for a silent SID 2 channel in the emulation mode of the SID
+  "Return text for a silent SID 2 channel in emulation mode of a SID
   1 image `left`, nil in SID mode or when unknown. On pin connection socket
-  the text names the vendor view of SID/1 (map0) and SID/2 (map4)."
+  that text names the vendor view of SID/1 (map0) and SID/2 (map4)."
   [left]
   (let [mode   (emulation-mode left)
         socket (connection-value left)
@@ -339,7 +349,7 @@
 (def ^:private slot-count 8)
 
 (def ^:private cs2-first-slot
-  "First map slot behind CS2 (the IO line on pin connection wire), the
+  "First map slot behind CS2 (the IO line on pin connection wire),
   slots below sit behind CS1."
   4)
 
@@ -351,7 +361,7 @@
     (if (dimmed? image item) map-none (shown-map image item))))
 
 (defn cs2-roles
-  "Return `{role [slot ...]}` of the SID and SFX roles the map in `image`
+  "Return `{role [slot ...]}` of SID and SFX roles that a map in `image`
   places behind CS2, empty when none or when the map is unknown."
   [image]
   (if (and (emulation-mode image) (connection-value image))
@@ -363,8 +373,8 @@
     {}))
 
 (defn cs2-refusal
-  "Return the refusal text of target SID `sid` of socket `socket` (1 or 2)
-  when the map in the SID 1 image `image` places a role behind CS2 and the
+  "Return refusal text of target SID `sid` of socket `socket` (1 or 2)
+  when the map in SID 1 image `image` places a role behind CS2 and its
   target has no config endpoint, else nil. Socket 2 and a SID 2 of socket 1
   without a SID role in map1 have none, SID 1 of socket 1 sits on CS1."
   [image socket sid]
@@ -386,7 +396,7 @@
                                           (string/join ", " (map #(str "map" %) slots)))))))))
 
 (defn identity-failed?
-  "True when the plan result `r` failed the identity check of config mode."
+  "True when plan result `r` failed the identity check of config mode."
   [{:keys [ok stage error]}]
   (boolean (and (not ok) (= :enter stage)
                 (string? error) (string/includes? error "expect failed"))))
@@ -418,10 +428,10 @@
 
 (defn check-plan
   "Return a refusal message when `plan` could leave the whitelist of `chip`
-  (default `:armsid`), else nil. `$1d` takes the first enter letter or 0,
+  (default `:armsid`), else nil. `$1d` takes a first enter letter or 0,
   `$1f` a query, a filter item or the RAM save. The query command takes no
-  argument or a type, filter or version query, the set command needs a filter
-  item or the RAM save as the last argument. Only `:arm2sid` may send the
+  argument or a type, filter or version query, a set command needs a filter
+  item or a RAM save as its last argument. Only `:arm2sid` may send the
   memory map command, after a memory query argument, and while it is selected
   `$1f` takes memory query arguments only."
   ([plan] (check-plan plan :armsid))
@@ -479,7 +489,7 @@
     (#{:x :l} query) (conj [:ms 10])))
 
 (defn read-plan
-  "Return the plan that queries the mode (tag `:type`), the filter bytes (tags
+  "Return a plan that queries mode (tag `:type`), filter bytes (tags
   `:p` `:q`) and the firmware version (tags `:major` `:minor`). For
   `:arm2sid` SID 1 the memory map queries follow all other queries."
   ([] (read-plan :armsid 1))
@@ -497,7 +507,7 @@
             chip)))
 
 (defn emulation-plan
-  "Return the ARM2SID plan that queries the emulation mode, the pin connection
+  "Return an ARM2SID plan that queries emulation mode, pin connection
   and the address map through SID 1."
   []
   (checked {:enter id-steps
@@ -515,7 +525,7 @@
         memory-queries))
 
 (defn decode-memory
-  "Return the image `{:mem replies}` of the `by-tag` map of a plan result."
+  "Return image `{:mem replies}` of the `by-tag` map of a plan result."
   [by-tag]
   {:mem (memory-replies by-tag)})
 
@@ -549,10 +559,10 @@
     values))
 
 (defn write-plan
-  "Return the plan that writes the filter items `wishes` ({item-id value}) on
-  top of the register image `old`. The plan guards the filter bytes with an
-  `:expect` of the old ones, sends all four items and the RAM save, then
-  queries the filter again (tags `[:post :p]` `[:post :q]`). Throw `ex-info`
+  "Return a plan that writes filter items `wishes` ({item-id value}) on
+  top of register image `old`. The plan guards its filter bytes with an
+  `:expect` of old ones, sends all four items and a RAM save, then
+  queries that filter again (tags `[:post :p]` `[:post :q]`). Throw `ex-info`
   (`:refused true`) for anything not allowed."
   [old wishes]
   (items/check-values! items wishes)
@@ -576,7 +586,7 @@
        (catch clojure.lang.ExceptionInfo e {:error (ex-message e)})))
 
 (defn verify-write
-  "Compare the filter readback in `by-tag` with the four values `want`.
+  "Compare filter readback in `by-tag` with the four values `want`.
   Return `{:ok bool :after image :mismatches [text ...]}`, `:after` being
   `old` with the bytes read back."
   [old by-tag want]

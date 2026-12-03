@@ -205,7 +205,7 @@
    0x1B 1, 0x1C 2, 0x1D 3, 0x1E 4})
 
 (defn- diag-reads
-  "Read values in the order of the diag plan."
+  "Read values in order of the diag plan."
   []
   (vec (for [[k r] (:body (f/diag-plan 0x00)) :when (= k :r)]
          (case r 0x00 0x1D, 0x01 0xF5, 0x0C 81, (get diag-values r)))))

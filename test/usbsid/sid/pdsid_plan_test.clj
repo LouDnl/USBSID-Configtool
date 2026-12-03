@@ -18,7 +18,7 @@
   (testing "bit 0 decides"
     (is (= {:image {:type 0x01 :fw 0x91}}
            (plan/decode-read {[:type 0] 0x01 [:type 1] 0x03 :fw 0x91})))
-    (is (= {:type 1 :fw-version "$91"} (plan/values {:type 0x03 :fw 0x91})))
+    (is (= {:type 1 :fw-version "$91 145"} (plan/values {:type 0x03 :fw 0x91})))
     (is (= 0 (:type (plan/values {:type 0x00 :fw 0})))))
   (testing "unstable and incomplete reads"
     (is (re-find #"unstable" (:error (plan/decode-read {[:type 0] 0 [:type 1] 1 :fw 0}))))

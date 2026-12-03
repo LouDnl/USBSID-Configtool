@@ -86,7 +86,7 @@
     (catch Exception _ defaults)))
 
 (defn- read-prefs
-  "Read the raw prefs map, empty when the file is missing or unreadable."
+  "Read raw prefs map, empty when the file is missing or unreadable."
   []
   (try
     (if (.exists (prefs-file))
@@ -96,7 +96,7 @@
     (catch Exception _ {})))
 
 (defn- write-prefs!
-  "Write the prefs map to the prefs file, ignore write errors."
+  "Write a prefs map to the prefs file, ignore write errors."
   [m]
   (try
     (io/make-parents (prefs-file))

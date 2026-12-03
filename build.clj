@@ -50,10 +50,10 @@
 
 (def ^:private driver-group    "usbsid")
 (def ^:private driver-artifact "usbsid-usb-driver-library-java")
-(def ^:private driver-version  "1.2.3")
+(def ^:private driver-version  "1.3.0")
 
 (defn- ensure-driver!
-  "Install the USBSID driver JAR/POM into the local Maven repo from assets/driver/ if absent."
+  "Install USBSID driver JAR/POM into the local Maven repo from assets/driver/ if absent."
   []
   (let [sep        File/separator
         m2-repo    (str (System/getProperty "user.home") sep ".m2" sep "repository")
@@ -215,9 +215,9 @@
   jpackage's default ad-hoc signature only covers the launcher binary; the
   embedded JVM libraries and runtime-extracted JNI dylibs (libusb4java) stay
   unsigned. On Apple Silicon macOS 14+, entitlements (`device.usb`,
-  `disable-library-validation`) bind only when the *whole* bundle carries a
+  `disable-library-validation`) bind only when a *whole* bundle carries a
   consistent signature, so an unsigned libusb4java.dylib leaves `libusb_open`
-  blocked by TCC with no error - the connect call hangs forever.
+  blocked by TCC with no error - its connect call hangs forever.
 
   `--sign -` ad-hoc identity is enough to make the entitlements bind; proper
   Developer ID signing is still the long-term answer for distribution +
@@ -240,7 +240,7 @@
   "Create a platform-native package using jpackage.
   On Linux: app-image (self-contained directory).
   On Windows: msi installer (requires WiX toolset), per-user install scope.
-  On macOS: app-image → ad-hoc deep codesign → dmg (two-step so the
+  On macOS: app-image → ad-hoc deep codesign → dmg (two-step so a
   resigned .app is what lands in the dmg).
   NOTE: cross-compilation not supported - run on each target platform."
   [opts]

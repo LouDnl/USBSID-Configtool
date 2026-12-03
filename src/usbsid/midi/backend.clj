@@ -51,8 +51,8 @@
     ids, or {:error kw}.")
   (ccmap-set! [b id number]
     "Set one id (nil number unassigns), then read back its page. Return
-    {:ok true}, or {:error kw}. The error is a validate-set keyword when
-    the pair is refused locally (no frame sent), :refused-by-board when the
+    {:ok true}, or {:error kw}. Its error is a validate-set keyword when
+    a pair is refused locally (no frame sent), :refused-by-board when a
     read back does not show the value, or :no-reply.")
   (ccmap-reset! [b mode]
     "Send RESET (mode 0 defaults, mode 1 clear), then read the map again.
@@ -65,14 +65,14 @@
     {:error :read-failed :index n} at the first slot without a reply.")
   (patch-write! [b kind index data]
     "Send LOAD for a slot (RAM only, no flash save), then read it back.
-    Return {:ok true :data readback}, or {:error kw}. The error is a
+    Return {:ok true :data readback}, or {:error kw}. That error is a
     validation keyword (:bad-index, :out-of-range, :missing-field, ...,
     with :field) when refused locally (no frame sent), :refused-by-board when
-    the read back differs from the data (the firmware arp clamp is applied
-    to the expectation), or :no-reply.")
+    its read back differs from sent data (a firmware arp clamp is applied
+    to an expectation), or :no-reply.")
   (patch-capture! [b kind channel index]
-    "Send the capture frame (live state of a 0-15 channel into a slot of
-    kind :sid or :fmopl, RAM only), then read the slot back. Return
+    "Send a capture frame (live state of a 0-15 channel into a slot of
+    kind :sid or :fmopl, RAM only), then read that slot back. Return
     {:ok true :data readback}, or {:error kw}: :bad-channel, :bad-index,
     :no-capture (kind :arp), :no-reply."))
 
@@ -86,14 +86,14 @@
 (defn- page-of [id] (quot id sx/ids-per-page))
 
 (defn- send-only!
-  "Send a frame that gets no reply. The wait ends at the timeout."
+  "Send a frame that gets no reply. Waiting ends at the timeout."
   [t frame timeout-ms]
   (tr/request! t frame (constantly false) timeout-ms)
   nil)
 
 (defn- read-map!
   "Read pages 0-3 through the transport. Return {:entries m} and remember
-  the map in the cache atom, or return {:error :read-failed}."
+  that map in the cache atom, or return {:error :read-failed}."
   [t cache]
   (if-let [v (tr/read-ccmap! t)]
     (let [m (into (sorted-map) (map-indexed vector) v)]

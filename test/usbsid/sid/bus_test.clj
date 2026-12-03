@@ -280,7 +280,7 @@
       (is (= :setup (:stage res)))
       (is (= [] @calls))))
   (testing ":delay! is needed only for :cyc plans"
-    (let [[io calls] (fake-io [])
+    (let [[io _] (fake-io [])
           io (dissoc io :delay!)]
       (is (:ok (bus/run-plan! io (bus/plan [[:w 1 1 6]]))))
       (let [res (bus/run-plan! io (bus/plan [[:cyc 4]]))]

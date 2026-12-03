@@ -44,7 +44,7 @@
 #
 # Optional environment:
 #  APPIMAGE_UPDATE_INFO      update information to embed, also writes a .zsync file
-#  APPIMAGE_SIGN_KEY         fingerprint of the gpg secret key to sign with
+#  APPIMAGE_SIGN_KEY         fingerprint of a gpg secret key to sign with
 #  APPIMAGE_SIGN_PASSPHRASE  passphrase of that key
 #  APPIMAGE_SIGN_PRIVATE_KEY secret key to import first (CI): armored export, or
 #                            base64 of the binary export (maskable on GitLab)
@@ -87,8 +87,8 @@ echo "Building AppDir from ${JPACKAGE_SRC} in ${APP_DIR}..."
 # Copy the entire jpackage app-image into AppDir root
 cp -r "${JPACKAGE_SRC}/." "$APP_DIR/"
 
-# Drop native libs the Linux AppImage never loads from the uberjar copy:
-# Windows/macOS binaries, JavaFX WebView/media (unused by the app),
+# Drop native libs that a Linux AppImage never loads from the uberjar copy:
+# Windows/macOS binaries, JavaFX WebView/media (unused by this app),
 # usb4java natives for other CPU archs
 case "$ARCH" in
     x86_64) USB4JAVA_KEEP="linux-x86-64" ;;
@@ -127,8 +127,8 @@ done
 ln -s "usr/share/icons/hicolor/256x256/apps/${APP_ID}.png" "${APP_DIR}/${APP_ID}.png"
 
 # AppStream metainfo, <releases> generated from CHANGELOG.md
-#  - newest 10 "#### Version: x.y.z" headings, "* " bullets become the description
-#  - date: tag v<version>, else the commit adding the heading, else today
+#  - newest 10 "#### Version: x.y.z" headings, "* " bullets become its description
+#  - date: tag v<version>, else a commit adding the heading, else today
 #  - resources/.version is added when CHANGELOG.md has no heading for it yet
 
 RELEASES_FILE="${WORK_DIR}/releases.xml"

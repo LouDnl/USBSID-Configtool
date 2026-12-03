@@ -35,7 +35,7 @@
 
 
 (ns usbsid.ui.sections.skpico
-  "SIDKick-pico section: the clone shell plus the profile settings and their
+  "SIDKick-pico section: the clone shell plus profile settings and their
   warnings"
   (:require
    [usbsid.sid.skpico-plan :as plan]
@@ -55,8 +55,8 @@
   (w/c64-label text {:style-class ["c64-warning-text" "c64-text-wrap"]}))
 
 (defn settings-view
-  "Return the settings node of the clone shell. `ctx` is the map of
-  `clone-section`'s `:settings-view`. The item table follows the firmware line
+  "Return a settings node of the clone shell. `ctx` is the map of
+  `clone-section`'s `:settings-view`. Its item table follows a firmware line
   of the read profile."
   [{:keys [config socket-key entry] :as ctx}]
   (let [image (get-in entry [:values :raw 1])
@@ -72,7 +72,7 @@
                ctx)
         warns (plan/warnings image (get-in entry [:staged 1])
                              (true? (get-in config [socket-key :dualsid])))]
-    ;; Warnings sit below the intro and the action row
+    ;; Warnings sit below an intro and the action row
     (update node :children
             (fn [children]
               (let [[head tail] (split-at 2 children)]

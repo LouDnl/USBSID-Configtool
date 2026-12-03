@@ -78,7 +78,7 @@
     0))
 
 (defn fw-newer-than?
-  "True when the firmware version is strictly newer than the [major minor
+  "True when firmware version is strictly newer than the [major minor
    patch] floor. Unparseable input returns false."
   [fwver floor]
   (if-let [triple (parse-fw-triple fwver)]
@@ -86,7 +86,7 @@
     false))
 
 (defn fw-at-least?
-  "True when the firmware version is equal to or newer than the [major minor
+  "True when firmware version is equal to or newer than the [major minor
    patch] floor. Unparseable input returns false."
   [fwver floor]
   (if-let [triple (parse-fw-triple fwver)]
@@ -123,7 +123,7 @@
     (into {} (map (fn [[k m]] [k (pos? (bit-and (long fbyte) m))])) feature-bits)))
 
 (defn supports?
-  "True when the connection map supports the capability key. Read
+  "True when a connection map supports the capability key. Read
    :fw-version and :features from the connection. Unknown version or a
    missing features byte means unsupported."
   [connection cap]
@@ -250,7 +250,7 @@
              :last-preset :preset_auto_detect :rx-ring :clock-link}})
 
 (defn fw-supports?
-  "True if the given firmware line exposes the given capability keyword."
+  "True if a given firmware line exposes the given capability keyword."
   [fw-line capability]
   (contains? (get fw-capabilities fw-line (:v0_7 fw-capabilities))
              capability))

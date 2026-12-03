@@ -34,8 +34,8 @@
 ;; that of the covered work.
 
 (ns usbsid.midi.session
-  "Async CC map operations for the UI. The transport and backend live in
-  this namespace, outside the app state. Every call that touches the port
+  "Async CC map operations for the UI. Transport and backend live in
+  this namespace, outside app state. Every call that touches a port
   runs in a future and reports through the :midi-ui state map."
   (:require
    [usbsid.midi.backend :as be]
@@ -53,7 +53,7 @@
 (defonce ^:private hooks-installed (atom false))
 
 (defn close!
-  "Close the port and clear the port state. Safe from any thread."
+  "Close the port and clear its state. Safe from any thread."
   []
   (let [[old _] (reset-vals! session nil)]
     (when-let [t (:transport old)]
@@ -62,13 +62,13 @@
   nil)
 
 (defn close-async!
-  "Close the port off the calling thread."
+  "Close the port off a calling thread."
   []
   (future (close!))
   nil)
 
 (defn- install-hooks!
-  "Close the port on JVM exit, on disconnect and on leaving the MIDI
+  "Close the port on JVM exit, on disconnect and on leaving a MIDI
   section. Install once."
   []
   (when (compare-and-set! hooks-installed false true)
@@ -98,7 +98,7 @@
     true))
 
 (defn- usable-backend
-  "The SysEx backend when the selection rule allows it, else nil."
+  "SysEx backend when the selection rule allows it, else nil."
   []
   (let [s      @state/*state
         choice (cc/backend-choice (:midi-ui s) (:config s))]
@@ -155,7 +155,7 @@
 ;;; Map operations
 
 (defn edit!
-  "Store the text of a row field. Text equal to the board value drops
+  "Store text of a row field. Text equal to its board value drops
   the edit."
   [id text]
   (state/midi-ui-update!
@@ -168,7 +168,7 @@
   nil)
 
 (defn read!
-  "Read the whole map from the board."
+  "Read the whole map from a board."
   []
   (run-async!
    "READ"
@@ -251,8 +251,8 @@
   nil)
 
 (defn apply-preset!
-  "Clear the map, then set the preset ids in ascending order. Stop at the
-  first refusal. Read the map again at the end."
+  "Clear the map, then set all preset ids in ascending order. Stop at
+  first refusal. Read the map again when done."
   []
   (when-let [plan (get-in @state/*state [:midi-ui :preset :plan])]
     (run-async!
@@ -285,8 +285,8 @@
 ;;; Patches (SID, FM OPL, arp tables)
 
 (defn- patch-async!
-  "Run `f` (backend -> result map) in a future while the busy flag is set
-  and pass the result to `on-done`. Skip and return nil when busy. A
+  "Run `f` (backend -> result map) in a future while a busy flag is set
+  and pass its result to `on-done`. Skip and return nil when busy. A
   missing backend gives {:error :no-backend}, a throwable {:error :exception
   :message m}."
   [f on-done]
@@ -322,7 +322,7 @@
   (patch-async! #(be/patch-write! % kind index data) on-done))
 
 (defn capture-patch!
-  "Capture the live state of a channel (0-15) into a slot of kind :sid or
+  "Capture live state of a channel (0-15) into a slot of kind :sid or
   :fmopl, then pass the read back to on-done."
   [kind channel index on-done]
   (patch-async! #(be/patch-capture! % kind channel index) on-done))

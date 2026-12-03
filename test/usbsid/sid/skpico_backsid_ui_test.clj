@@ -53,7 +53,7 @@
 ;;; Chip models
 
 (defn- sk-sim
-  "Return `{:io fn :chip atom :writes atom}` of a SKPico. `:stuck` ignores the
+  "Return `{:io fn :chip atom :writes atom}` of a SKPico. `:stuck` ignores an
   apply, `:silent-after` is the number of sessions that answer."
   [u64? & {:keys [stuck silent-after profile]}]
   (let [version (let [text (str "SKpico0.30/" (if u64? "UDAC64" "DAC64"))
@@ -259,7 +259,7 @@
          (assoc-in [:socket-one :type-staged 1] {:type :fmopl :variant 0})))))
 
 (defn- fm-run!
-  "Open the section and press APPLY on the type row. Return `{:offered set
+  "Open a section and press APPLY on the type row. Return `{:offered set
   :sent ids}`."
   []
   (let [sent (atom [])

@@ -39,6 +39,7 @@
    [cljfx.api :as fx]
    [clojure.java.io :as io]
    [clojure.string :as string]
+   [usbsid.boards :as boards]
    [usbsid.state :as state :refer [log!]]
    [usbsid.ui.css :as css]
    [usbsid.ui.sections.common :as common]
@@ -62,7 +63,7 @@
    [javafx.application Platform]
    [javafx.beans.value ChangeListener]
    [javafx.scene.image Image]
-   [javafx.scene.control TextArea SplitPane]
+   [javafx.scene.control TextArea #_SplitPane]
    [javafx.scene.layout VBox Priority]))
 
 
@@ -109,13 +110,98 @@
 
 ;;; Here be what you see
 
+(defn board-list-cell
+  "Row of the board dropdown, greyed and disabled on an unreadable serial."
+  [board]
+  (cond-> {:text    (:label board)
+           :disable (not (boards/selectable? board))}
+    (not (boards/selectable? board)) (assoc :opacity 0.4)))
+
+(defn board-button-cell
+  "Short label of the closed board picker."
+  [board]
+  {:text (:short-label board)})
+
+(defn- board-picker
+  "Pick the board CONNECT opens, locked while connected."
+  [{:keys [detected selected]} connected?]
+  (let [board (boards/selected-board detected selected)]
+    {:fx/type   :v-box
+     :spacing   2
+     :alignment :center-left
+     :children
+     [{:fx/type     :label
+       :text        "BOARD"
+       :style-class "c64-subtitle-text"}
+      (cond-> {:fx/type          :combo-box
+               :style-class      ["combo-box" "c64-combo-box" "c64-combo-box-board"]
+               :items            detected
+               :value            board
+               :prompt-text      "choose a board"
+               :button-cell      board-button-cell
+               :cell-factory     {:fx/cell-type :list-cell
+                                  :describe     board-list-cell}
+               :on-value-changed {:event/type :board-selected}
+               :on-showing       {:event/type :boards-refresh}
+               :disable          connected?}
+        board (assoc :tooltip {:fx/type :tooltip
+                               :text    (:label board)}))]}))
+
+(defn- connection-controls
+  "Connection status above the CONNECT and DISCONNECT buttons. DISCONNECT
+  also cancels the wait for a board, flagged by `waiting?`. `choose?` disables
+  CONNECT until a board is picked."
+  [connected? waiting? choose?]
+  {:fx/type   :v-box
+   :spacing   4
+   :alignment :center-right
+   :padding   {:top    4
+               :right  0
+               :bottom 4
+               :left   0}
+   :children
+   [{:fx/type     :label
+     :alignment   :center
+     :max-width   Double/MAX_VALUE
+     :text        (if connected? "** CONNECTED **" "** DISCONNECTED **")
+     :style-class (if connected? "c64-status-connected" "c64-status-disconnected")}
+    {:fx/type :h-box
+     :spacing 6
+     :children
+     [{:fx/type     :button
+       :text        "CONNECT"
+       :on-action   {:event/type :connect}
+       :disable     (or connected? choose?)
+       :style-class (if connected? "c64-button" "c64-button-primary")}
+      {:fx/type     :button
+       :text        "DISCONNECT"
+       :on-action   {:event/type :disconnect}
+       :disable     (not (or connected? waiting?))
+       :style-class (if connected? "c64-button-primary" "c64-button")}]}]})
+
+(defn title-bar-right
+  "Right side of the title bar. A board picker joins the connection controls
+  with more than one board detected."
+  [{:keys [connection boards reconnect]}]
+  (let [connected? (= :connected (:status connection))
+        choose?    (and (not connected?)
+                        (boards/choice-needed? (:detected boards)
+                                               (:selected boards)))
+        controls   (connection-controls connected? (some? reconnect)
+                                                  choose?)]
+    (if (boards/picker-visible? (:detected boards))
+      {:fx/type   :h-box
+       :spacing   12
+       :alignment :center-right
+       :children  [(board-picker boards connected?) controls]}
+      controls)))
+
 (defn title-bar
   "Title shmitle, who cares!?"
-  [{:keys [connection]}]
-  (let [connected? (= :connected (:status connection))
-        cfgstatus  (:config-status connection)
-        fw-ver     (:fw-version connection)
-        pcb-ver    (:pcb-version connection)]
+  [{:keys [connection] :as props}]
+  (let [cfgstatus (:config-status connection)
+        fw-ver    (:fw-version connection)
+        pcb-ver   (:pcb-version connection)]
     {:fx/type     :border-pane
      :style-class "c64-title-bar"
      :left
@@ -161,33 +247,7 @@
                          :importini "c64-config-imported"
                          :applied   "c64-config-applied"
                          "c64-subtitle-text")}]}]}
-     :right
-     {:fx/type   :v-box
-      :spacing   4
-      :alignment :center-right
-      :padding   {:top    4
-                  :right  0
-                  :bottom 4
-                  :left   0}
-      :children
-      [{:fx/type     :label
-        :alignment   :center
-        :max-width   Double/MAX_VALUE
-        :text        (if connected? "** CONNECTED **" "** DISCONNECTED **")
-        :style-class (if connected? "c64-status-connected" "c64-status-disconnected")}
-       {:fx/type :h-box
-        :spacing 6
-        :children
-        [{:fx/type     :button
-          :text        "CONNECT"
-          :on-action   {:event/type :connect}
-          :disable     connected?
-          :style-class (if connected? "c64-button" "c64-button-primary")}
-         {:fx/type     :button
-          :text        "DISCONNECT"
-          :on-action   {:event/type :disconnect}
-          :disable     (not connected?)
-          :style-class (if connected? "c64-button-primary" "c64-button")}]}]}}))
+     :right (title-bar-right props)}))
 
 (defn warning-banner
   "Well that's what you get for messing with me!"
@@ -243,8 +303,8 @@
 
 (defn content-panel
   "Look at me, I can see you!"
-  [{:keys [active-section config connected? connection hover-popup
-          midi-ui net net-ui clone-ui]}]
+  [{:keys [active-section config connected? connection hover-popup midi-ui
+          net net-ui clone-ui]}]
   {:fx/type      :scroll-pane
    :style-class  "c64-scroll-pane"
    :fit-to-width true
@@ -406,7 +466,7 @@
 (defn root-view
   "In your face!"
   [{:keys [connection config active-section log hover-popup
-          midi-ui net net-ui clone-ui]
+           midi-ui net net-ui clone-ui]
     :as   _state}]
   (let [connected?    (= :connected (:status connection))
         need-confirm? (get config :need-confirmation false)]
@@ -439,7 +499,9 @@
        :top
        {:fx/type  :v-box
         :spacing  0
-        :children (cond-> [(title-bar {:connection connection})]
+        :children (cond-> [(title-bar {:connection connection
+                                       :boards     (:boards _state)
+                                       :reconnect  (:reconnect _state)})]
                     (and
                      need-confirm?
                      connected?) (conj (warning-banner)))}
@@ -462,4 +524,6 @@
         :children [(action-bar {:connected?  connected?
                                 :fw-line     (:fw-line connection)
                                 :hover-popup hover-popup})
-                   (log-panel {:log log})]}}}}))
+                   {:fx/type     log-panel
+                    :log         log
+                    :v-box/vgrow :always}]}}}}))
