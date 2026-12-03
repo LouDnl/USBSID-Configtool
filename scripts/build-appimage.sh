@@ -57,7 +57,19 @@ set -euo pipefail
 
 APP_NAME="USBSID-Configtool"
 APP_ID="nl.loudai.usbsid.configtool"
-VERSION=$(cat resources/.version | tr -d '[:space:]')
+APP_VERSION=$(cat resources/.version | tr -d '[:space:]')
+
+# Name tagged builds after their tag: v1.2.3 gives 1.2.3, d* tags stay as is.
+# Fall back to resources/.version on untagged builds.
+case "${GITHUB_REF:-}" in
+    refs/tags/*) TAG="${GITHUB_REF#refs/tags/}" ;;
+    *)           TAG="${CI_COMMIT_TAG:-}" ;;
+esac
+case "$TAG" in
+    v[0-9]*) VERSION="${TAG#v}" ;;
+    d[0-9]*) VERSION="$TAG" ;;
+    *)       VERSION="$APP_VERSION" ;;
+esac
 ARCH=$(uname -m)   # x86_64 or aarch64
 
 JPACKAGE_SRC="${JPACKAGE_SRC:-target/package/${APP_NAME}}"
@@ -130,9 +142,10 @@ ln -s "usr/share/icons/hicolor/256x256/apps/${APP_ID}.png" "${APP_DIR}/${APP_ID}
 #  - newest 10 "#### Version: x.y.z" headings, "* " bullets become its description
 #  - date: tag v<version>, else a commit adding the heading, else today
 #  - resources/.version is added when CHANGELOG.md has no heading for it yet
+#  - headings without a version number are skipped
 
 RELEASES_FILE="${WORK_DIR}/releases.xml"
-awk -v max=10 -v current="$VERSION" -v today="$(date -u +%F)" '
+awk -v max=10 -v current="$APP_VERSION" -v today="$(date -u +%F)" '
 function esc(s) {
     gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); gsub(/`/, "", s)
     return s
@@ -158,7 +171,7 @@ function flush() {
     }
     ver = ""; items = ""
 }
-/^#### Version:/ { flush(); ver = $3; if (ver == current) seen = 1; next }
+/^#### Version:/ { flush(); ver = ($3 ~ /^[0-9]/) ? $3 : ""; if (ver == current) seen = 1; next }
 /^\* / && ver != "" { sub(/^\* /, ""); items = items "<li>" esc($0) "</li>"; next }
 END {
     flush()
