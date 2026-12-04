@@ -45,6 +45,7 @@
    [usbsid.config-model :as model])
   (:import
    [java.util.concurrent.locks ReentrantLock]
+   [org.usb4java LibUsb]
    [usbsid USBSID USBSIDDevice USBSIDDevice$DeviceInfo
     Config$Cfg Config$CLK Cmd]))
 
@@ -560,6 +561,8 @@
 ;; Read a driver flag, no USB traffic
 (defn- jv-device-lost? [] (USBSIDDevice/isDeviceLost))
 
+(defn- jv-open-error [] (USBSIDDevice/getopenerror_USBSID))
+
 (defn- jv-exit [] (.USBSID_exit ^USBSID @drv-atom))
 
 (defn- jv-sendconfig-arg
@@ -767,6 +770,16 @@
         (when-not (connected?)
           (scan-boards!))))))
 
+;; Public for tests.
+(defn open-failure-text
+  "Return log text of a failed board open for libusb error `code`."
+  [code]
+  (str "Connection failed - "
+       (condp = code
+         LibUsb/ERROR_BUSY   "board in use by another program"
+         LibUsb/ERROR_ACCESS "no access to board, check permissions or other programs"
+         "device not found")))
+
 (defn- open-board!
   "Open a target board of the Java driver and read versions, features and
   config. Return true on a successful open."
@@ -807,7 +820,7 @@
         (reset! request-failed false)
         true)
       (do (state/set-connection! :disconnected nil nil)
-          (state/log! "Connection failed - device not found")
+          (state/log! (open-failure-text (jv-open-error)))
           false))))
 
 (defn cancel-reconnect!
