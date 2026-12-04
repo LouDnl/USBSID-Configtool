@@ -2,6 +2,12 @@
 Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/releases) for more information on version changes
 
 #### Version: Unreleased
+* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
+* Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
+* Refuse board actions when no board is connected instead of raising an error
+* Require a board choice with several boards attached, no board is preselected or remembered
+* Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
+* Wrap long and changing texts in the GUI
 * Fix an error when a view redraws below an open hover popup
 * Update bundled Java driver to 1.3.0
 * Add a board selector when several USBSID-Pico boards are attached
