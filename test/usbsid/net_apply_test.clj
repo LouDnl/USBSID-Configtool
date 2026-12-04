@@ -148,3 +148,19 @@
       (is (empty? @sent))
       (is (string/includes? (str (:log @state/*state)) "network config not read"))))
   (no-leak-everywhere))
+
+(deftest wifi-off-apply-sends-credentials
+  (with-redefs [driver/read-raw (fn [cmd]
+                                  (if (= 0x7A (long cmd)) (reply "" 0x02) (fake-read cmd)))]
+    (is (map? @(driver/read-net!)))
+    (is (false? (:wifi (:net @state/*state))))
+    (is (true? @(driver/apply-net! {:ssid "home" :psk test-psk :hostname "box"
+                                    :wifi false :nsd true :discovery false :port 6581})))
+    (let [frames @sent]
+      (testing "SSID, PSK and hostname go out, WIFI_APPLY last, no WiFi enable"
+        (is (= [0x71 0x72 0x73 0x77] (mapv first frames))))
+      (testing "whole values in their frames"
+        (is (= (net/ssid-frame "home") (first frames)))
+        (is (= (net/psk-frame test-psk) (second frames)))
+        (is (= (net/hostname-frame "box") (nth frames 2))))))
+  (no-leak-everywhere))
