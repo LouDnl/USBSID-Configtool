@@ -569,6 +569,20 @@
   [cmd]
   (jv-sendconfig-arg cmd 0))
 
+(defn- jv-sync-write [^bytes packet] (USBSIDDevice/syncWrite packet))
+
+;; Reply timeout of a detect command, longer than any detection run
+(def ^:private detect-reply-ms 10000)
+
+(defn- jv-detect-read
+  "Send detect command byte `cmd` with argument byte `arg`, return its 64 byte
+  reply or nil on timeout or failure."
+  [cmd arg]
+  (try
+    (USBSIDDevice/rwConfigCommandTimeout (int cmd) (int 64) (int detect-reply-ms)
+                                         (into-array Byte [(cfg-byte arg)]))
+    (catch RuntimeException _ nil)))
+
 (defn- jv-bootloader []
   (USBSIDDevice/sendCommand (.get Cmd/BOOTLOADER) (into-array Byte [])))
 
@@ -674,6 +688,23 @@
 ;;; Public driver API
 
 (defn connected? [] (USBSIDDevice/isOpen))
+
+(defn- refuse-offline
+  "Log a refusal of `label` without an open board. Return `refused`."
+  [label refused]
+  (state/log! (str label " refused: no board connected"))
+  refused)
+
+(defn- with-board
+  "Run `f` like `with-driver` when a board is open. Without one log a
+  refusal and return `refused` (default false) from its future."
+  ([label f] (with-board label false f))
+  ([label refused f]
+   (with-driver label
+     (fn []
+       (if (connected?)
+         (f)
+         (refuse-offline label refused))))))
 
 (defn read-config-command
   "Read from USBSID config after a write config command. Return nil on a
@@ -1165,17 +1196,35 @@
       (swap! state/*state assoc-in [:connection :config-status] :confirmed)
       (state/log! "Configuration acknowledged. Socket power enabled."))))
 
+(defn detect-replies?
+  "True when firmware line `fw-line` replies 64 bytes to detect command byte
+  `cmd` with argument byte `arg`. DETECT_SIDS replies on arg 0, DETECT_CLONES
+  always, AUTO_DETECT on v0.7+ unless arg 1 (save and reboot)."
+  [cmd arg fw-line]
+  (condp = (bit-and (long cmd) 0xff)
+    (bit-and (.get Config$Cfg/DETECT_SIDS) 0xff)   (zero? arg)
+    (bit-and (.get Config$Cfg/DETECT_CLONES) 0xff) true
+    (bit-and (.get Config$Cfg/AUTO_DETECT) 0xff)   (and (not= fw-line :legacy) (not= arg 1))
+    false))
+
+(defn- run-detect!
+  "Send detect command byte `cmd` with argument 0. Read and check its reply
+  when firmware sends one, else wait `wait-ms`."
+  [label cmd wait-ms]
+  (let [cmd (bit-and (long cmd) 0xff)]
+    (if (detect-replies? cmd 0 (current-fw-line))
+      (when-not (valid-config-response? (jv-detect-read cmd 0))
+        (state/log! (str label ": no valid reply")))
+      (do (jv-sendconfig cmd)
+          (Thread/sleep (long wait-ms))))))
+
 (defn auto-detect!
   "Run AUTO_DETECT (0x5B): detects chip + SID types, saves, applies. Doesn't reboot!"
   []
   (with-driver "Auto detect"
     (fn []
       (state/log! "Starting auto-detection (chip + SID types)")
-      (.USBSID_sendconfigcommand
-       @drv-atom
-       (bit-and (.get Config$Cfg/AUTO_DETECT) 0xff)
-       (into-array Byte [(cfg-byte 0)]))
-      (Thread/sleep 3000)
+      (run-detect! "Auto detect" (.get Config$Cfg/AUTO_DETECT) 3000)
       (state/log! "Auto-detection complete. Reading updated config")
       @(read-config!))))
 
@@ -1185,11 +1234,7 @@
   (with-driver "Detect SIDs"
     (fn []
       (state/log! "Detecting SID types (this may take a moment)")
-      (.USBSID_sendconfigcommand
-       @drv-atom
-       (bit-and (.get Config$Cfg/DETECT_SIDS) 0xff)
-       (into-array Byte [(cfg-byte 0)]))
-      (Thread/sleep 3000)
+      (run-detect! "Detect SIDs" (.get Config$Cfg/DETECT_SIDS) 3000)
       (state/log! "Detection complete.")
       @(read-config!))))
 
@@ -1199,11 +1244,7 @@
   (with-driver "Detect clones"
     (fn []
       (state/log! "Detecting clone SID types")
-      (.USBSID_sendconfigcommand
-       @drv-atom
-       (bit-and (.get Config$Cfg/DETECT_CLONES) 0xff)
-       (into-array Byte [(cfg-byte 0)]))
-      (Thread/sleep 2000)
+      (run-detect! "Detect clones" (.get Config$Cfg/DETECT_CLONES) 2000)
       (state/log! "Clone detection complete.")
       @(read-config!))))
 
@@ -1383,13 +1424,26 @@
   []
   (model/supports? (get @state/*state :connection) :net))
 
-(defn- send-frame!
-  "Send one network frame [cmd arg...]."
+;; One USB packet: config header, command byte, up to 62 argument bytes
+(def ^:private config-packet-max 64)
+
+(defn config-packet
+  "Return config packet bytes of frame [cmd arg...]: header byte, frame bytes,
+  zero padded to 6 bytes. Throw ex-info above one 64 byte packet."
   [frame]
-  (.USBSID_sendconfigcommand
-   @drv-atom
-   (bit-and (long (first frame)) 0xff)
-   (into-array Byte (map cfg-byte (rest frame)))))
+  (let [header (bit-or (bit-shift-left (long (.get Cmd/COMMAND)) 6)
+                       (long (.get Cmd/CONFIG)))
+        body   (into [header] (map #(bit-and (long %) 0xff)) frame)
+        n      (count body)]
+    (when (> n config-packet-max)
+      (throw (ex-info (str "config packet too long, limit " config-packet-max " bytes")
+                      {:length n})))
+    (byte-array (map unchecked-byte (concat body (repeat (- 6 n) 0))))))
+
+(defn- send-frame!
+  "Send one network frame [cmd arg...] as one whole packet."
+  [frame]
+  (jv-sync-write (config-packet frame)))
 
 (defn- do-read-net
   "Read 0x7A, 0x70 and 0x7B, store the merged map at state :net and return
@@ -1490,12 +1544,13 @@
 (defn reset-mcu!
   "Send reboot command to USBSID-Pico"
   []
-  (with-driver "Reset MCU"
+  (with-board "Reset MCU"
     (fn []
       (state/log! "Resetting MCU (USB will disconnect)")
       (jv-sendconfig (bit-and (.get Config$Cfg/RESET_USBSID) 0xff))
       (state/log! "MCU reset.")
-      (reconnect-after-reboot!))))
+      (reconnect-after-reboot!)
+      true)))
 
 (defn bootloader!
   "Send restart too bootloader command to USBSID-Pico"
