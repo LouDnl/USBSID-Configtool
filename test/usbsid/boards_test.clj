@@ -37,11 +37,12 @@
   "Board selection rules and board enumeration with every Java call
   redefined"
   (:require
-   [clojure.test :refer [deftest is testing]]
+   [clojure.test :refer [are deftest is testing]]
    [usbsid.boards :as boards]
    [usbsid.driver :as driver]
    [usbsid.state :as state])
   (:import
+   [org.usb4java LibUsb]
    [usbsid USBSIDDevice$DeviceInfo]))
 
 ;;; Helpers
@@ -252,3 +253,10 @@
           (#'driver/log-opened-serial!))
         (is (some #(.contains (str %) ^String line) (:log @state/*state))))
       (finally (reset! state/*state orig)))))
+
+(deftest open-failure-texts
+  (are [code text] (= (str "Connection failed - " text) (driver/open-failure-text code))
+    LibUsb/ERROR_BUSY      "board in use by another program"
+    LibUsb/ERROR_ACCESS    "no access to board, check permissions or other programs"
+    LibUsb/ERROR_NO_DEVICE "device not found"
+    0                      "device not found"))
