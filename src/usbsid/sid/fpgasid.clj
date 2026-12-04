@@ -79,7 +79,7 @@
            crunchydac
            filtermode
            digifx]}]
-  (when (:dev-nonce state/*state)
+  (when (:dev-nonce @state/*state)
     (println (format "FPGASID configuration of slot %s and SID %d",
                      slot, sidno))
     (when (= sidno 1)
@@ -110,7 +110,7 @@
            frequency select_pins
            idxa idxb flta fltb
            sid1 sid2 sid3 sid4]}]
-  (when (:dev-nonce state/*state)
+  (when (:dev-nonce @state/*state)
     (println "FPGASID Diagnostic result:")
     (println (format "  Identifier:        %04X (FPGASID)", idnum))
     (println (format "  CPLD Revision:     %02X", cpld))
@@ -151,8 +151,8 @@
 ;;; Development test buffer
 
 (def dev-buffer
-  (byte-array [-91, 127, -11, 29, 5, 10, 20, 20, 0, 0, 0, 0, 3, 45, -128, -104, 2, 20, -119, -1, 101, 0, 82, 20, 1, -33, 101, 0, 82,
-               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -113, -1]))
+  (byte-array [-91, 127, -11, 29, 5, 10, 20, 20, 0, 0, 0, 0, 3, 45, -128, -104, 2, 20, -119, -1, 101, 0, 82, 20, 1, -33, 101, 0, 82, 0, 0, 0, 0, 0,
+               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -113, -1]))
 
 
 ;;; Parsing and conversion
@@ -201,6 +201,7 @@
         unique_id_6  (bag 19)
         unique_id_7  (bag 20)
         unique_id_8  (bag 21)
+        ;; Slot bytes in reply order: A SID 1, A SID 2, B SID 1, B SID 2
         sid_one_a_1  (bag 22)
         sid_one_a_2  (bag 23)
         sid_one_a_3  (bag 24)
@@ -216,9 +217,9 @@
 
         idnum        (fn [] (bit-or (bit-shift-left idHi 8) idLo))
         id           (fn [] (format "%04X" (idnum)))
-        unique_id    (fn [] (format "%02X%02X%02X%02X%02X%02X%02X%02X",
-                                    unique_id_1, unique_id_2, unique_id_3, unique_id_4
-                                    unique_id_5, unique_id_6, unique_id_7, unique_id_8))
+        unique_id    (fn [] (format "%02X%02X%02X%02X%02X%02X%02X%02X"
+                                  unique_id_1 unique_id_2 unique_id_3 unique_id_4
+                                  unique_id_5 unique_id_6 unique_id_7 unique_id_8))
         extin        (fn [two] (bit-shift-right (bit-and two 0xc0) 6))
         readb        (fn [two] (bit-shift-right (bit-and two 0x30) 4))
         regd         (fn [two] (bit-shift-right (bit-and two 0x8) 3))
