@@ -178,7 +178,7 @@
                                         :value      (not (get-in config [:fmopl :enabled]))}
                           :style-class "c64-toggle"}
                          {:hover-popup hover-popup
-                          :hover-text  "FMOpl only works after a SID No. (1-4) is picked. Enabling with SID No. Unknown clears the assignment. The SID must have an address assigned or the board refuses it."
+                          :hover-text  "FMOpl only works after a SID No. (1-4) is picked. That SID must have an address assigned or the board refuses it. Switch FMOpl off to clear an assignment."
                           :popup-key   [:fmopl :dualsid]}))
 
       (w/c64-narrow-row "FMOpl SID No."
@@ -234,7 +234,7 @@
                                            (events/config-changed! [:last-preset] (:key p))))})
 
          {:fx/type     :label
-          :text        "During apply an auto detection will run as validation"
+          :text        "An auto detection runs during apply only with 'Preset auto detect' on"
           :style-class ["c64-label-dim" "c64-text-wrap"]}
 
          {:fx/type     :h-box
