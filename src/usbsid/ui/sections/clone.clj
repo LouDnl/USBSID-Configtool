@@ -370,6 +370,29 @@
 
 ;;; Section
 
+(def ^:private label-col-width
+  "Fixed label column width of socket and SID rows."
+  200)
+
+(defn- clone-row
+  "Label column + widget row; `label` is a string or a node map."
+  [label widget]
+  {:fx/type     :h-box
+   :style-class "c64-hbox"
+   :spacing     6
+   :children
+   [{:fx/type     :v-box
+     :min-width   label-col-width
+     :pref-width  label-col-width
+     :max-width   label-col-width
+     :children    [(if (string? label)
+                     {:fx/type     :label
+                      :text        label
+                      :style-class "c64-label"
+                      :wrap-text   false}
+                     label)]}
+    widget]})
+
 (defn- sid-row
   "One per-SID block: type combo, variant combo, APPLY and status lines."
   [{:keys [chip-key socket-key sid caps staged gate busy? config sid-msg hover-popup]}]
@@ -389,15 +412,21 @@
      :spacing     4
      :children
      (cond->
-      [(w/c64-form-row
-        (format "SID %d type" sid)
+      [(clone-row
+        {:fx/type  :v-box
+         :spacing  2
+         :children
+         [{:fx/type     :label
+           :text        (format "SID %d type" sid)
+           :style-class "c64-label"
+           :wrap-text   false}
+          (w/c64-label (str "Board: " (or (get-in model/sid-type-by-key [current :label]) "?"))
+                       {:style-class ["c64-label-dim" "c64-text-wrap"]})]}
         {:fx/type     :h-box
          :style-class "c64-hbox"
          :spacing     6
          :children
-         [(w/c64-label (str "Board: " (or (get-in model/sid-type-by-key [current :label]) "?"))
-                       {:dim true})
-          (w/c64-combo types (:type staged)
+         [(w/c64-combo types (:type staged)
                        (assoc ev :event/type :clone-stage-type)
                        :disabled off?)
           (w/c64-combo vars (:variant staged)
@@ -430,7 +459,7 @@
                                :chip-key chip-key :socket-key socket-key
                                :caps (get caps-by 1) :cs2-text (:cs2-text entry)})
         ev         {:socket socket-key :section chip-key}
-        socket-row (w/c64-narrow-row
+        socket-row (clone-row
                     "Select socket"
                     (w/c64-combo (mapv (fn [sk] {:key sk :label (socket-label sk)}) sockets)
                                  socket-key
