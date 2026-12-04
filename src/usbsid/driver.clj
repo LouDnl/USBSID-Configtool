@@ -372,27 +372,32 @@
   []
   (get-in @state/*state [:connection :fw-line] :v0_7))
 
+(declare connected? refuse-offline)
+
 (defn send-config!
   "Write all settings from the supplied config, 1 write per setting.
-   Dispatch on the connected board's firmware-line keyword."
+   Dispatch on the connected board's firmware-line keyword. Without an
+   open board log a refusal and return false."
   [cfg]
-  (let [fw-line (current-fw-line)]
-    (when (= fw-line :legacy)
-      (doseq [sk [:socket-one :socket-two]
-              :let [chip (get-in cfg [sk :chiptype])]
-              :when (and chip (not (model/legacy-supports-chip? chip)))]
-        (state/log! (format "send-config! skipping %s chiptype %s - no v0.5/0.6 equivalent"
-                            (name sk) (name chip)))))
-    (doall
-     (doseq [[a b c] (filter-supported-commands
-                      (get-in @state/*state [:connection :fw-version])
-                      (get-in @state/*state [:connection :features])
-                      (config->commands fw-line cfg))]
-       (try
-         (set-cfg {:a a :b b :c c})
-         (catch Exception e
-           (state/log! (format "send-config! error [0x%X 0x%X 0x%X]: %s" a b c (.getMessage e)))
-           (throw e)))))))
+  (if-not (connected?)
+    (refuse-offline "Send config" false)
+    (let [fw-line (current-fw-line)]
+      (when (= fw-line :legacy)
+        (doseq [sk [:socket-one :socket-two]
+                :let [chip (get-in cfg [sk :chiptype])]
+                :when (and chip (not (model/legacy-supports-chip? chip)))]
+          (state/log! (format "send-config! skipping %s chiptype %s - no v0.5/0.6 equivalent"
+                              (name sk) (name chip)))))
+      (doall
+       (doseq [[a b c] (filter-supported-commands
+                        (get-in @state/*state [:connection :fw-version])
+                        (get-in @state/*state [:connection :features])
+                        (config->commands fw-line cfg))]
+         (try
+           (set-cfg {:a a :b b :c c})
+           (catch Exception e
+             (state/log! (format "send-config! error [0x%X 0x%X 0x%X]: %s" a b c (.getMessage e)))
+             (throw e))))))))
 
 
 ;;; Internal driver API
@@ -732,7 +737,7 @@
   "Read USBSID-Pico configuration. Dispatch parser on connected board's
    firmware-line so v0.5/v0.6 boards get the legacy byte map (PROJECT.md §9.0)."
   []
-  (with-driver "Read config"
+  (with-board "Read config"
     (fn []
       (state/log! "Reading configuration")
       (let [fw-line (current-fw-line)
@@ -1079,7 +1084,7 @@
 (defn set-config!
   "Set (write) a single config item directly on change fw v0.7+ only"
   [path value]
-  (with-driver "Set config"
+  (with-board "Set config"
     (fn []
       (let [current         (get @state/*state :config)
             plan            (fmopl-write-plan current path value)
@@ -1109,7 +1114,7 @@
 (defn write-config!
   "Write the current configuration to USBSID-Pico"
   []
-  (with-driver "Write config"
+  (with-board "Write config"
     (fn []
       (state/log! "Writing configuration")
       ; Change state _before_ writing the config in case of single thrown set_config exception
@@ -1120,7 +1125,7 @@
 (defn save-config!
   "Send a save to flash command to USBSID-Pico"
   []
-  (with-driver "Save config"
+  (with-board "Save config"
     (fn []
       (state/log! "Saving configuration (no reboot)")
       (.USBSID_sendconfigcommand
@@ -1134,7 +1139,7 @@
 (defn save-reboot!
   "Send a save to flash and reboot command to USBSID-Pico"
   []
-  (with-driver "Save+reboot"
+  (with-board "Save+reboot"
     (fn []
       (state/log! "Saving and rebooting board")
       (jv-sendconfig (bit-and (.get Config$Cfg/SAVE_CONFIG) 0xff))
@@ -1144,7 +1149,7 @@
 (defn reset-config!
   "Send a reset config to default command to USBSID-Pico"
   []
-  (with-driver "Reset config"
+  (with-board "Reset config"
     (fn []
       (state/log! "Resetting to default configuration")
       (.USBSID_sendconfigcommand
@@ -1158,7 +1163,7 @@
 (defn apply-config!
   "Send apply config command to USBSID-Pico"
   []
-  (with-driver "Apply config"
+  (with-board "Apply config"
     (fn []
       (state/log! "Applying configuration (no save)")
       (.USBSID_sendconfigcommand
@@ -1170,7 +1175,7 @@
 
 (defn reload-config!
   []
-  (with-driver "Reload config"
+  (with-board "Reload config"
     (fn []
       (state/log! "Reloading configuration from flash")
       (.USBSID_sendconfigcommand
@@ -1185,7 +1190,7 @@
   "Send CONFIG_ACK (0xFA), enables socket power regulators on v1.5+ boards.
    Clears need_confirmation flag after ACK."
   []
-  (with-driver "Confirm config"
+  (with-board "Confirm config"
     (fn []
       (state/log! "Sending CONFIG_ACK to board")
       (.USBSID_sendconfigcommand
@@ -1221,7 +1226,7 @@
 (defn auto-detect!
   "Run AUTO_DETECT (0x5B): detects chip + SID types, saves, applies. Doesn't reboot!"
   []
-  (with-driver "Auto detect"
+  (with-board "Auto detect"
     (fn []
       (state/log! "Starting auto-detection (chip + SID types)")
       (run-detect! "Auto detect" (.get Config$Cfg/AUTO_DETECT) 3000)
@@ -1231,7 +1236,7 @@
 (defn detect-sids!
   "Send SID detect command to USBSID-Pico"
   []
-  (with-driver "Detect SIDs"
+  (with-board "Detect SIDs"
     (fn []
       (state/log! "Detecting SID types (this may take a moment)")
       (run-detect! "Detect SIDs" (.get Config$Cfg/DETECT_SIDS) 3000)
@@ -1241,7 +1246,7 @@
 (defn detect-clones!
   "Send Clone detect command to USBSID-Pico"
   []
-  (with-driver "Detect clones"
+  (with-board "Detect clones"
     (fn []
       (state/log! "Detecting clone SID types")
       (run-detect! "Detect clones" (.get Config$Cfg/DETECT_CLONES) 2000)
@@ -1251,7 +1256,7 @@
 (defn test-all-sids!
   "Send test all SIDs command to USBSID-Pico"
   []
-  (with-driver "Test all SIDs"
+  (with-board "Test all SIDs"
     (fn []
       (state/log! "Running test on all SIDs (long)")
       (.USBSID_sendconfigcommand
@@ -1262,7 +1267,7 @@
 (defn test-sid!
   "Run test on SID n (1-4)."
   [n]
-  (with-driver (str "Test SID " n)
+  (with-board (str "Test SID " n)
     (fn []
       (state/log! (str "Running test on SID " n " (long)"))
       (let [cmd (case n
@@ -1279,7 +1284,7 @@
 (defn stop-tests!
   "Send stop tests command to USBSID-Pico"
   []
-  (with-driver "Stop tests"
+  (with-board "Stop tests"
     (fn []
       (state/log! "Stopping all SID tests")
       (.USBSID_sendconfigcommand
@@ -1291,7 +1296,7 @@
 (defn restart-bus!
   "Send restart bus command to USBSID-Pico"
   []
-  (with-driver "Restart bus"
+  (with-board "Restart bus"
     (fn []
       (state/log! "Restarting DMA & PIO bus")
       (.USBSID_sendconfigcommand
@@ -1303,7 +1308,7 @@
 (defn restart-clk!
   "Send restart clock command to USBSID-Pico"
   []
-  (with-driver "Restart clock"
+  (with-board "Restart clock"
     (fn []
       (state/log! "Restarting PIO clocks")
       (.USBSID_sendconfigcommand
@@ -1315,7 +1320,7 @@
 (defn sync-pios!
   "Send synchronise PIO's command to USBSID-Pico"
   []
-  (with-driver "Sync PIOs"
+  (with-board "Sync PIOs"
     (fn []
       (state/log! "Syncing PIO clocks")
       (.USBSID_sendconfigcommand
@@ -1327,7 +1332,7 @@
 (defn reset-sids!
   "Send reset SIDs command to USBSID-Pico"
   []
-  (with-driver "Reset SIDs"
+  (with-board "Reset SIDs"
     (fn []
       (state/log! "Resetting SID chips")
       (.USBSID_reset @drv-atom (byte 0))
@@ -1336,7 +1341,7 @@
 (defn reset-sid-registers!
   "Send reset all SID registers command (RESET_SID 0x0E with arg 1) to USBSID-Pico"
   []
-  (with-driver "Reset SID registers"
+  (with-board "Reset SID registers"
     (fn []
       (state/log! "Resetting SID registers")
       (.USBSID_resetallregisters @drv-atom)
@@ -1350,7 +1355,7 @@
    and reboots when its value changes; disconnect on a changed value and wait
    for the board to return."
   [enabled]
-  (with-driver "Clock link"
+  (with-board "Clock link"
     (fn []
       (let [new (if enabled 1 0)
             old (if (get-in @state/*state [:config :clock-link]) 1 0)]
@@ -1372,7 +1377,7 @@
    capability `cap`. Log the send, or its refusal. Return a future of true
    when sent, false when refused."
   [label cap cmd]
-  (with-driver label
+  (with-board label
     (fn []
       (if (model/supports? (get @state/*state :connection) cap)
         (do
@@ -1477,7 +1482,7 @@
   "Read the network config, WiFi status and IP into state :net (READ_NETCFG,
    WIFI_STATUS, WIFI_READ_IP). Return a future of the map, or nil."
   []
-  (with-driver "Read network"
+  (with-board "Read network"
     (fn []
       (if (net-supported?)
         (do-read-net)
@@ -1488,7 +1493,7 @@
    changed fields in order, WIFI_APPLY last, then re-read. Return a future
    of true when frames were sent, false when refused or nothing changed."
   [form]
-  (with-driver "Apply network"
+  (with-board "Apply network"
     (fn []
       (if-not (net-supported?)
         (net-refused "Apply network")
@@ -1516,7 +1521,7 @@
   "Reset the stored network credentials and settings (WIFI_FORGET), then
    re-read. Return a future of true when sent."
   []
-  (with-driver "Forget network"
+  (with-board "Forget network"
     (fn []
       (if-not (net-supported?)
         (net-refused "Forget network")
@@ -1530,7 +1535,7 @@
   "Enable or disable Bluetooth NSD (BT_NSD_ENABLE), then re-read. The board
    saves at once. Return a future of true when sent."
   [enabled]
-  (with-driver "Bluetooth NSD"
+  (with-board "Bluetooth NSD"
     (fn []
       (if-not (net-supported?)
         (net-refused "Bluetooth NSD")
@@ -1555,7 +1560,7 @@
 (defn bootloader!
   "Send restart too bootloader command to USBSID-Pico"
   []
-  (with-driver "Bootloader"
+  (with-board "Bootloader"
     (fn []
       (state/log! "Entering bootloader mode (USB will disconnect)")
       ; hold board-io across both calls to prevent a lost link report
@@ -1587,7 +1592,7 @@
 (defn apply-preset!
   "Send direct preset command to board, then read config back."
   [preset-key]
-  (with-driver "Apply preset"
+  (with-board "Apply preset"
     (fn []
       (if-let [[cmd arg] (get preset->cfg preset-key)]
         (do
@@ -1769,13 +1774,17 @@
         (logging/severe (str label " error") t)
         (refuse :exception (str (.getName (class t)) " - " (.getMessage t)))))))
 
+(def ^:private clone-offline
+  "Clone command result without an open board."
+  {:ok false :status nil :error :no-board :message "No board connected"})
+
 (defn clone-set-sidtype!
   "Request SID type id `type` (2 8580, 3 6581, 4 FMOpl) with chip variant
   `variant` for SID `sid` of socket `socket` (CLONE_SET_SIDTYPE). Return a
   future of `{:ok :status :message}`, plus `:type :variant :persisted` on a
   reply. The caller reads board config back after an `:ok` result."
   [socket sid type variant]
-  (with-driver "Clone set SID type"
+  (with-board "Clone set SID type" clone-offline
     (fn []
       (if-not (and (#{1 2} socket) (#{1 2} sid))
         {:ok false :status 1 :message (clone-status->text 1)}
@@ -1851,7 +1860,7 @@
   SID synced. A code of a SID absent from board config is no failure.
   Blocks up to 30 s. The caller reads board config back afterwards."
   [socket-mask]
-  (with-driver "Clone sync"
+  (with-board "Clone sync" clone-offline
     (fn []
       (if-not (and (integer? socket-mask) (<= 0 socket-mask 3))
         {:ok false :status 1 :message (clone-status->text 1)}
@@ -1937,7 +1946,8 @@
                            :else nil))))}))
 
 (def ^:private gate-texts
-  {:bad-args       "Socket and SID must be 1 or 2"
+  {:no-board       "No board connected"
+   :bad-args       "Socket and SID must be 1 or 2"
    :bad-plan       "The plan is malformed"
    :no-clone-fw    "The firmware has no clone chip commands"
    :no-caps        "The board sent no clone capabilities"
@@ -2011,8 +2021,8 @@
 
 (defn run-clone-plan!
   "Run bus plan `plan` (see `usbsid.sid.bus`) on the chip `chip` (key) of SID
-  `sid` in socket `socket`. Refuse before any bus access when: a plan is
-  malformed or a session runs, stored config fails `bus/can-run?`,
+  `sid` in socket `socket`. Refuse before any bus access when: no board is
+  open, a plan is malformed or a session runs, stored config fails `bus/can-run?`,
   firmware lacks a clone bit, board capabilities are missing, not OK,
   without a SID_OK flag or of another chip, or the config awaits an
   acknowledge. Opts: `:base` chip base address (default: SID address of
@@ -2021,7 +2031,7 @@
   `:error` (keyword) and `:message`, and a busy bus gives `:error :busy`."
   ([chip socket sid plan] (run-clone-plan! chip socket sid plan {}))
   ([chip socket sid plan opts]
-   (with-driver "Clone plan"
+   (with-board "Clone plan" (gate-refusal :no-board)
      (fn []
        (try
          (clone-plan-session chip socket sid plan opts)

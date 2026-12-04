@@ -75,7 +75,8 @@
     (swap! state/*state assoc :connection
            {:status :connected :fw-version "v0.9.1" :features 0x10})
     (try
-      (with-redefs [driver/send-frame! (fn [frame] (swap! sent conj (vec frame)))
+      (with-redefs [driver/connected?  (fn [] true)
+                    driver/send-frame! (fn [frame] (swap! sent conj (vec frame)))
                     driver/read-raw    fake-read]
         (f))
       (finally (reset! state/*state saved)))))

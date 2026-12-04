@@ -604,10 +604,14 @@
   (let [orig @state/*state]
     (try
       (swap! state/*state assoc :log [] :config {:keep true})
-      (with-redefs [driver/do-read-config (fn [_] nil)]
-        @(driver/read-config!))
+      (let [reads (atom 0)]
+        (with-redefs [driver/connected?      (fn [] true)
+                      driver/do-read-config (fn [_] (swap! reads inc) nil)]
+          @(driver/read-config!))
+        (is (pos? @reads) "an open board gets a config read"))
       (is (= {:keep true} (:config @state/*state)))
       (is (re-find #"Read config: invalid response" (pr-str (:log @state/*state))))
+      (is (not (re-find #"refused" (pr-str (:log @state/*state)))))
       (finally (reset! state/*state orig)))))
 
 (deftest legacy-fpgasid-read-without-reply

@@ -550,10 +550,16 @@
 
 (deftest midi-commands-gating
   (let [orig @usbsid.state/*state
-        run  (fn [conn f]
+        run  (fn [conn f & {:keys [open?] :or {open? true}}]
                (swap! usbsid.state/*state assoc :connection conn :log [])
-               (let [r @(f)]
-                 [r (last (:log @usbsid.state/*state))]))]
+               (let [r (with-redefs [driver/connected? (fn [] open?)] @(f))]
+                 [r (last (:log @usbsid.state/*state))]))
+        midi [[driver/midi-load-state! "Load MIDI state"]
+              [driver/midi-save-state! "Save MIDI state"]
+              [driver/midi-reset-state! "Reset MIDI state"]
+              [driver/c64-midiapp-start! "Start C64 MIDI app"]
+              [driver/c64-midiapp-stop! "Stop C64 MIDI app"]
+              [driver/c64-midiapp-restart! "Restart C64 MIDI app"]]]
     (try
       (testing "unsupported board refuses without touching the driver"
         (doseq [f [driver/midi-load-state! driver/midi-save-state! driver/midi-reset-state!]]
@@ -564,6 +570,13 @@
           (let [[r l] (run {:fw-version "0.9.1" :features 0x00} f)]
             (is (false? r))
             (is (re-find #"not supported" l)))))
+      (testing "no open board refuses before capability gating"
+        (doseq [[f label] midi
+                conn [{:fw-version "0.9.1" :features 0xFF}
+                      {:fw-version "0.7.0" :features 0}]]
+          (let [[r l] (run conn f :open? false)]
+            (is (false? r))
+            (is (= (str label " refused: no board connected") l)))))
       (testing "ids of start/stop/restart follow the protocol header"
         (is (= [0x6D 0x6E 0x6F] [driver/start-c64-midiapp-cmd
                                  driver/stop-c64-midiapp-cmd

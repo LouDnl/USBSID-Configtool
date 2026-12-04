@@ -98,3 +98,116 @@
         (is (some #(string/includes? % "Reset MCU refused") log))
         (is (not-any? #(string/includes? % "error") log)))
       (finally (reset! state/*state orig)))))
+;;; Board actions without board
+
+(def ^:private offline-actions
+  "Label, call and expected result of each guarded action."
+  [["Read config"          driver/read-config!                   false]
+   ["Set config"           #(driver/set-config! [:clock-rate] :ntsc) false]
+   ["Write config"         driver/write-config!                  false]
+   ["Save config"          driver/save-config!                   false]
+   ["Save+reboot"          driver/save-reboot!                   false]
+   ["Reset config"         driver/reset-config!                  false]
+   ["Apply config"         driver/apply-config!                  false]
+   ["Reload config"        driver/reload-config!                 false]
+   ["Confirm config"       driver/confirm-config!                false]
+   ["Auto detect"          driver/auto-detect!                   false]
+   ["Detect SIDs"          driver/detect-sids!                   false]
+   ["Detect clones"        driver/detect-clones!                 false]
+   ["Test all SIDs"        driver/test-all-sids!                 false]
+   ["Test SID 2"           #(driver/test-sid! 2)                 false]
+   ["Stop tests"           driver/stop-tests!                    false]
+   ["Restart bus"          driver/restart-bus!                   false]
+   ["Restart clock"        driver/restart-clk!                   false]
+   ["Sync PIOs"            driver/sync-pios!                     false]
+   ["Reset SIDs"           driver/reset-sids!                    false]
+   ["Reset SID registers"  driver/reset-sid-registers!           false]
+   ["Clock link"           #(driver/set-clock-link! true)        false]
+   ["Load MIDI state"      driver/midi-load-state!               false]
+   ["Save MIDI state"      driver/midi-save-state!               false]
+   ["Reset MIDI state"     driver/midi-reset-state!              false]
+   ["Start C64 MIDI app"   driver/c64-midiapp-start!             false]
+   ["Stop C64 MIDI app"    driver/c64-midiapp-stop!              false]
+   ["Restart C64 MIDI app" driver/c64-midiapp-restart!           false]
+   ["Read network"         driver/read-net!                      false]
+   ["Apply network"        #(driver/apply-net! {:wifi true})     false]
+   ["Forget network"       driver/forget-net!                    false]
+   ["Bluetooth NSD"        #(driver/set-bt-nsd! true)            false]
+   ["Reset MCU"            driver/reset-mcu!                     false]
+   ["Bootloader"           driver/bootloader!                    false]
+   ["Apply preset"         #(driver/apply-preset! :quad)         false]])
+
+(defn- offline-run
+  "Call `(f)` with no board open, every board call recorded. Return
+  `[result calls log]`, a future result dereferenced."
+  [f]
+  (let [calls (atom [])
+        rec   (fn [k] (fn [& a] (swap! calls conj (into [k] a)) nil))
+        orig  @state/*state]
+    (try
+      (swap! state/*state assoc :log []
+             :connection {:status :disconnected :fw-line :v0_7 :fw-version "0.9.1"
+                          :features 0x02})
+      (with-redefs [driver/drv-atom                (atom nil)
+                    driver/connected?              (fn [] false)
+                    driver/set-cfg                 (rec :set-cfg)
+                    driver/jv-sendconfig           (rec :send)
+                    driver/jv-sendconfig-arg       (rec :send-arg)
+                    driver/jv-sync-write           (rec :sync-write)
+                    driver/jv-detect-read          (rec :detect)
+                    driver/jv-bootloader           (rec :bootloader)
+                    driver/jv-set-sidtype          (rec :set-sidtype)
+                    driver/jv-sync                 (rec :clone-sync)
+                    driver/jv-async-write          (rec :async-write)
+                    driver/read-raw                (rec :read-raw)
+                    driver/do-read-config          (rec :read-config)
+                    driver/reconnect-after-reboot! (rec :reconnect)]
+        (let [r (f)
+              r (if (future? r) (deref r 5000 ::timeout) r)]
+          [r @calls (mapv str (:log @state/*state))]))
+      (finally (reset! state/*state orig)))))
+
+(defn- refused-cleanly?
+  [label calls log]
+  (and (empty? calls)
+       (some #{(str label " refused: no board connected")} log)
+       (not-any? #(string/includes? % "error") log)))
+
+(deftest board-actions-refused-without-board
+  (doseq [[label f expected] offline-actions]
+    (testing label
+      (let [[r calls log] (offline-run f)]
+        (is (= expected r))
+        (is (refused-cleanly? label calls log) (pr-str [calls log]))))))
+
+(deftest send-config-refused-without-board
+  (let [[r calls log] (offline-run #(driver/send-config! {:clock-rate :ntsc}))]
+    (is (false? r))
+    (is (refused-cleanly? "Send config" calls log) (pr-str [calls log]))))
+
+(deftest write-config-keeps-status-without-board
+  (let [orig @state/*state]
+    (try
+      (swap! state/*state assoc-in [:connection :config-status] :loaded)
+      (with-redefs [driver/connected? (fn [] false)]
+        @(driver/write-config!))
+      (is (= :loaded (get-in @state/*state [:connection :config-status])))
+      (finally (reset! state/*state orig)))))
+
+(deftest clone-actions-refused-without-board
+  (testing "clone-set-sidtype! keeps a result map"
+    (let [[r calls log] (offline-run #(driver/clone-set-sidtype! 1 1 3 0))]
+      (is (= {:ok false :status nil :error :no-board :message "No board connected"} r))
+      (is (refused-cleanly? "Clone set SID type" calls log) (pr-str [calls log]))))
+  (testing "clone-sync! keeps a result map"
+    (let [[r calls log] (offline-run #(driver/clone-sync! 0))]
+      (is (= :no-board (:error r)))
+      (is (false? (:ok r)))
+      (is (nil? (:status r)))
+      (is (refused-cleanly? "Clone sync" calls log) (pr-str [calls log]))))
+  (testing "run-clone-plan! gives a gate refusal"
+    (let [[r calls log] (offline-run #(driver/run-clone-plan! :fpgasid 1 1 [] {}))]
+      (is (= :no-board (:error r)))
+      (is (= :gate (:stage r)))
+      (is (= "No board connected" (:message r)))
+      (is (refused-cleanly? "Clone plan" calls log) (pr-str [calls log])))))
