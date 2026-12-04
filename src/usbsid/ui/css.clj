@@ -528,6 +528,71 @@
      :-fx-font-size        "13px"
      :-fx-padding          "10px"}
 
+    ;; Modal Alert dialogs: own scene, set root vars on pane too
+    ".c64-dialog"
+    {:-fx-base                     "#6C5EB5"
+     :-fx-background               "#4D3F96"
+     :-fx-control-inner-background "#3A2E80"
+     :-fx-text-base-color          "#8888FF"
+     :-fx-accent                   "#8888FF"
+     :-fx-focus-color              "#FFFFFF"
+     :-fx-faint-focus-color        "#8888FF22"
+     :-fx-background-color         "#4D3F96"
+     :-fx-border-color             "#8888FF"
+     :-fx-border-width             "1px"
+     :-fx-font-family              "\"C64 Pro Mono\""
+     :-fx-font-size                "13px"
+     " > .header-panel"            {:-fx-background-color "#5047A0"
+                                    :-fx-border-color     "#8888FF"
+                                    :-fx-border-width     "0 0 2px 0"
+                                    " .label"             {:-fx-text-fill   "#FFFFFF"
+                                                           :-fx-font-family "\"C64 Pro Mono\""
+                                                           :-fx-font-size   "14px"}}
+     " > .content.label"           {:-fx-text-fill   "#B8B8FF"
+                                    :-fx-font-family "\"C64 Pro Mono\""
+                                    :-fx-font-size   "13px"
+                                    :-fx-wrap-text   true
+                                    :-fx-padding     "12px"}
+     " > .button-bar"              {:-fx-background-color "#4D3F96"
+                                    " > .container"       {:-fx-background-color "#4D3F96"}}
+     " .button"                    {:-fx-background-color  "#4D3F96"
+                                    :-fx-border-color      "#8888FF"
+                                    :-fx-border-width      "1px"
+                                    :-fx-text-fill         "#8888FF"
+                                    :-fx-font-family       "\"C64 Pro Mono\""
+                                    :-fx-font-size         "13px"
+                                    :-fx-padding           "4px 12px"
+                                    :-fx-cursor            "hand"
+                                    :-fx-background-radius "0"
+                                    :-fx-border-radius     "0"
+                                    ":focused"             {:-fx-border-color "#FFFFFF"}
+                                    ;; Nest pressed under hover: outranks plain hover
+                                    ":hover"               {:-fx-background-color "#6C5EB5"
+                                                            :-fx-text-fill        "#FFFFFF"
+                                                            :-fx-border-color     "#FFFFFF"
+                                                            ":pressed"            {:-fx-background-color "#8888FF"
+                                                                                   :-fx-text-fill        "#000000"}}
+                                    ":default"             {:-fx-border-color "#CCCCFF"
+                                                            :-fx-border-width "2px"
+                                                            :-fx-text-fill    "#CCCCFF"
+                                                            ":focused"        {:-fx-border-color "#FFFFFF"}
+                                                            ":hover"          {:-fx-background-color "#8888FF"
+                                                                               :-fx-text-fill        "#000000"
+                                                                               :-fx-border-color     "#8888FF"}}}
+     " .check-box"                 {:-fx-text-fill   "#8888FF"
+                                    :-fx-font-family "\"C64 Pro Mono\""
+                                    :-fx-font-size   "13px"
+                                    :-fx-cursor      "hand"
+                                    " > .box"        {:-fx-background-color  "#3A2E80"
+                                                      :-fx-border-color      "#6060CC"
+                                                      :-fx-border-width      "1px"
+                                                      :-fx-background-radius "0"
+                                                      :-fx-border-radius     "0"}
+                                    ":selected"      {" > .box > .mark" {:-fx-background-color "#8888FF"}}
+                                    ":hover"         {:-fx-text-fill "#FFFFFF"
+                                                      " > .box"      {:-fx-border-color "#8888FF"}}
+                                    ":focused"       {" > .box" {:-fx-border-color "#FFFFFF"}}}}
+
     ; Text
     ".c64-text-middle"
     {:-fx-alignment "center"}

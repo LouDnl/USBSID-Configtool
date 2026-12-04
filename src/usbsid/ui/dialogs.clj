@@ -35,9 +35,33 @@
 
 (ns usbsid.ui.dialogs
   "Modal dialog helpers, call from any thread"
+  (:require
+   [usbsid.ui.css :as css])
   (:import
    [javafx.application Platform]
-   [javafx.scene.control Alert Alert$AlertType ButtonType CheckBox]))
+   [javafx.scene.control Alert Alert$AlertType ButtonType CheckBox]
+   [javafx.scene.layout Region]
+   [javafx.stage Stage Window]))
+
+
+;;; Styling
+
+(defn- main-window
+  "Return first showing app stage, or nil"
+  []
+  (first (filter #(and (instance? Stage %) (.isShowing ^Window %))
+                 (Window/getWindows))))
+
+(defn- c64-style!
+  "Attach app stylesheets and owner to `alert`"
+  [^Alert alert]
+  (let [pane (.getDialogPane alert)]
+    (.addAll (.getStylesheets pane) ^java.util.Collection css/stylesheets)
+    (.add (.getStyleClass pane) "c64-dialog")
+    ;; Grow height to wrapped text, avoid GTK ellipsis
+    (.setMinHeight pane Region/USE_PREF_SIZE))
+  (when-let [owner (main-window)]
+    (.initOwner alert owner)))
 
 
 ;;; Dialogs
@@ -52,6 +76,8 @@
                          (into-array ButtonType [ButtonType/OK ButtonType/CANCEL]))]
        (.setTitle alert title)
        (.setHeaderText alert nil)
+       (.setGraphic alert nil)
+       (c64-style! alert)
        (let [res (.showAndWait alert)]
          (when (and (.isPresent res) (= ButtonType/OK (.get res)))
            (on-ok))))))
@@ -70,6 +96,7 @@
        (.setTitle alert title)
        (.setHeaderText alert nil)
        (.setGraphic alert box)
+       (c64-style! alert)
        (.showAndWait alert)
        (when (.isSelected box)
          (on-opt-out)))))
