@@ -159,7 +159,8 @@
 (def intro-text
   (str "WiFi, NSD and Bluetooth settings of the board. They are kept in their "
        "own flash area, separate from the main config: SAVE CFG, WRITE CFG and "
-       "the INI files do not cover them."))
+       "the INI files do not cover them. STATUS (link, NSD session, signal, IP) "
+       "updates only when you press READ."))
 
 (def wifi-desc
   "The WiFi network the board joins. The PSK is the WiFi password.")
@@ -173,12 +174,13 @@
   "NSD over Bluetooth. Switching it applies and saves at once, no APPLY needed.")
 
 (def actions-desc
-  (str "READ, APPLY and FORGET act on the WiFi and NSD settings above. "
+  (str "READ, APPLY and FORGET act on the WiFi and NSD settings below. "
        "Bluetooth switches by itself."))
 
 (def read-hover
   (str "READ NETWORK:\nread the stored WiFi, NSD and Bluetooth settings, the "
-       "link status and the IP address from the board into the fields above. "
+       "link status and the IP address from the board into the fields below. "
+       "Also refreshes the STATUS values: STATUS updates only on READ. "
        "Discards edits you have not applied."))
 
 (def apply-hover
@@ -297,7 +299,28 @@
        (not reason)
        (into
         (cond->
-         (into [(w/c64-separator) (w/c64-header "STATUS")] (status-rows net))
+         (into
+          [(w/c64-separator)
+           (w/c64-header "WIFI AND NSD SETTINGS")
+           (w/c64-desc actions-desc)
+           {:fx/type     :h-box
+            :style-class "c64-hbox"
+            :spacing     6
+            :children
+            [(w/c64-hover-button hover-popup [:net :read] read-hover
+                                 "READ" {:event/type :net-read}
+                                 {:disabled off?})
+             (w/c64-hover-button hover-popup [:net :apply] apply-hover
+                                 "APPLY" {:event/type :net-apply}
+                                 {:disabled (or off? (nil? form))})
+             (w/c64-hover-button hover-popup [:net :forget] forget-hover
+                                 "FORGET" {:event/type :net-forget}
+                                 {:disabled off?
+                                  :style-class "c64-button-danger"})]}
+           (w/c64-label (or (:msg net-ui) "") {:style-class ["c64-label-dim" "c64-text-wrap"]})
+           (w/c64-separator)
+           (w/c64-header "STATUS")]
+          (status-rows net))
           wifi?
           (into
            [(w/c64-separator)
@@ -333,24 +356,4 @@
              (w/c64-hover hover-popup [:net :bt-nsd] bt-toggle-hover
                           (w/c64-toggle (boolean (:bt-nsd net))
                                         {:event/type :net-bt-toggle}
-                                        :disabled (or off? (nil? net)))))])
-          true
-          (into
-           [(w/c64-separator)
-            (w/c64-header "WIFI AND NSD SETTINGS")
-            (w/c64-desc actions-desc)
-            {:fx/type     :h-box
-             :style-class "c64-hbox"
-             :spacing     6
-             :children
-             [(w/c64-hover-button hover-popup [:net :read] read-hover
-                                  "READ" {:event/type :net-read}
-                                  {:disabled off?})
-              (w/c64-hover-button hover-popup [:net :apply] apply-hover
-                                  "APPLY" {:event/type :net-apply}
-                                  {:disabled (or off? (nil? form))})
-              (w/c64-hover-button hover-popup [:net :forget] forget-hover
-                                  "FORGET" {:event/type :net-forget}
-                                  {:disabled off?
-                                   :style-class "c64-button-danger"})]}
-            (w/c64-label (or (:msg net-ui) "") {:style-class ["c64-label-dim" "c64-text-wrap"]})]))))}))
+                                        :disabled (or off? (nil? net)))))]))))}))
