@@ -152,7 +152,7 @@
                              :midi-ui {:tab :patches :port-state :missing}})
           btns (filter #(and (map? %) (= :button (:fx/type %))) (all-nodes (:children d)))
           by   (into {} (map (juxt :text :disable)) btns)]
-      (is (some #(= "c64-warning-text" (:style-class %)) (filter map? (all-nodes (:children d)))))
+      (is (some #(some #{"c64-warning-text"} (flatten [(:style-class %)])) (filter map? (all-nodes (:children d)))))
       (is (true? (get by "READ SLOT")))
       (is (false? (get by "SAVE FILE")))))
   (testing "errors render next to the field"

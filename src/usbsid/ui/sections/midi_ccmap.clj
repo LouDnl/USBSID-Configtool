@@ -240,7 +240,7 @@
     (w/c64-hover-button hover-popup [:ccmap :refresh] refresh-hover
                         "REFRESH" {:event/type :midi-ports-refresh}
                         {:disabled (boolean busy)})
-    (w/c64-label (port-state-text port-state))]})
+    (w/c64-label (port-state-text port-state) {:style-class ["c64-label" "c64-text-wrap"]})]})
 
 (defn- edit-row
   [hover-popup off? {:keys [id name text dirty?] :as row}]
@@ -262,7 +262,7 @@
     (w/c64-hover-button hover-popup [:ccmap :set id] set-hover "SET" {:event/type :ccmap-set :id id}
                         {:disabled (or off? (not dirty?))})
     (w/c64-label (or (row-note row) "")
-                 {:style-class "c64-warning-text"})]})
+                 {:style-class ["c64-warning-text" "c64-text-wrap"]})]})
 
 (defn- fixed-row
   [{:keys [id name value]}]
@@ -283,9 +283,9 @@
      [(w/c64-desc ccmap-intro)
      (port-header midi-ui hover-popup)]
       blocked
-      (conj (w/c64-label blocked {:style-class "c64-warning-text"}))
+      (conj (w/c64-label blocked {:style-class ["c64-warning-text" "c64-text-wrap"]}))
       (:status-msg midi-ui)
-      (conj (w/c64-label (:status-msg midi-ui)))
+      (conj (w/c64-label (:status-msg midi-ui) {:style-class ["c64-label" "c64-text-wrap"]}))
       :always
       (into
        [(w/c64-separator)
@@ -306,7 +306,7 @@
                {:disabled busy?})]}])
       preset
       (into
-       [(w/c64-label (preset-summary preset))
+       [(w/c64-label (preset-summary preset) {:style-class ["c64-label" "c64-text-wrap"]})
         (hb :preset-apply preset-apply-hover "APPLY PRESET" {:event/type :ccmap-preset-apply}
              {:disabled off?})])
       (some? entries)

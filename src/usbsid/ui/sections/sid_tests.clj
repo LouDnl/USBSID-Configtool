@@ -72,7 +72,7 @@
         (w/c64-separator)
         {:fx/type     :label
          :text        "Run Chip or SID tests independently, output of these tests is set in the USBSID config but not applied, it is also printed via the uart debug port."
-         :style-class "c64-label-dim"}
+         :style-class ["c64-label-dim" "c64-text-wrap"]}
         {:fx/type     :h-box
          :style-class "c64-hbox"
          :spacing     6

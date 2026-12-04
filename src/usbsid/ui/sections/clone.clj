@@ -438,9 +438,9 @@
                                                :apply {:gate gate :busy? busy? :caps caps
                                                        :staged staged :chip chip-key}))
                                :style-class "c64-button-primary"})]})
-       (w/c64-label line {:dim true})]
+       (w/c64-label line {:style-class ["c64-label-dim" "c64-text-wrap"]})]
        (seq sid-msg)
-       (conj (w/c64-label sid-msg)))}))
+       (conj (w/c64-label sid-msg {:style-class ["c64-label" "c64-text-wrap"]})))}))
 
 (defn clone-section
   "Shell of a clone chip section for `chip-key`. Keys of the argument map:
@@ -479,7 +479,7 @@
        (w/c64-desc safety-text)]
        (not (:ok gate))
        (conj (w/c64-separator)
-             (w/c64-label (:text gate) {:style-class "c64-warning-text"}))
+             (w/c64-label (:text gate) {:style-class ["c64-warning-text" "c64-text-wrap"]}))
        ;; Keep the socket selector to leave a socket without a config endpoint
        (= :arm2sid-cs2 (:reason gate))
        (conj socket-row)
@@ -499,7 +499,7 @@
                      :sid-msg (get-in entry [:sid-msgs sid])
                      :hover-popup hover-popup}))
          (when u64?
-           [(w/c64-label u64-fmopl-text {:dim true})])
+           [(w/c64-label u64-fmopl-text {:style-class ["c64-label-dim" "c64-text-wrap"]})])
          [(w/c64-separator)
           (w/c64-desc sync-text)
           {:fx/type     :h-box
@@ -517,6 +517,6 @@
                                                  :refresh {:gate gate :busy? busy?}))})]}]
          (when busy?
            [{:fx/type :progress-bar :progress -1.0 :pref-width 240}])
-         [(w/c64-label (or (:msg entry) "") {:dim true})]
+         [(w/c64-label (or (:msg entry) "") {:style-class ["c64-label-dim" "c64-text-wrap"]})]
          (when-let [v (and settings-view (settings-view ctx))]
            [(w/c64-separator) v]))))}))

@@ -79,7 +79,7 @@
   (testing "blocked tab shows the reason, no rows"
     (let [d (m/midi-section {:config on-cfg :connection {:status :disconnected}
                              :midi-ui {:tab :ccmap :port-state :missing}})]
-      (is (some #(= "c64-warning-text" (:style-class %)) (:children d)))
+      (is (some #(some #{"c64-warning-text"} (flatten [(:style-class %)])) (:children d)))
       (is (not-any? #(= "REMAPPABLE IDS 0-51" (:text %)) (:children d)))))
   (testing "state tab is the default"
     (let [d (m/midi-section {:config on-cfg :connection {:status :disconnected}})]

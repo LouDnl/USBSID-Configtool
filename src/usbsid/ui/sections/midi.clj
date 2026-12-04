@@ -158,7 +158,7 @@
                       {:hover-popup hover-popup :hovers tab-hovers})]
        (and reason (not sysex?))
        (conj (w/c64-label (reason-text reason)
-                          {:style-class "c64-warning-text"}))
+                          {:style-class ["c64-warning-text" "c64-text-wrap"]}))
        ccmap?
        (into (ccmap/ccmap-children {:midi-ui     midi-ui
                                    :config      config

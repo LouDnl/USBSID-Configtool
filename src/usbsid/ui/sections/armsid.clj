@@ -69,7 +69,7 @@
        (cond-> (into [(w/c64-header "EMULATION AND ADDRESS MAP")
                       (w/c64-desc memory-text)]
                      (map (fn [{:keys [label text]}]
-                            (w/c64-narrow-row label (w/c64-label text {:dim true}))))
+                            (w/c64-narrow-row label (w/c64-label text {:style-class ["c64-label-dim" "c64-text-wrap"]}))))
                      rows)
          note (conj (w/c64-desc (str "Note: " note))))})))
 

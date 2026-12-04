@@ -221,7 +221,7 @@
              :on-text-changed {:event/type :net-edit :key k}}
             extra)
      (w/c64-label (or (get errors k) "")
-                  {:style-class "c64-warning-text"})]}))
+                  {:style-class ["c64-warning-text" "c64-text-wrap"]})]}))
 
 (defn- toggle-row
   [hover-popup label k value off? hover-text]
@@ -249,7 +249,8 @@
         :id          "net-psk"
         :style-class "c64-text-field"
         :prompt-text "write-only"})
-     (w/c64-label (or (get errors :psk) "") {:style-class "c64-warning-text"})]}))
+     (w/c64-label (or (get errors :psk) "")
+                  {:style-class ["c64-warning-text" "c64-text-wrap"]})]}))
 
 (defn- status-rows
   "STATUS block: one row per value."
@@ -292,7 +293,7 @@
       [(w/c64-header "NETWORK")
        (w/c64-desc intro-text)]
        reason
-       (conj (w/c64-label (reason-text reason) {:style-class "c64-warning-text"}))
+       (conj (w/c64-label (reason-text reason) {:style-class ["c64-warning-text" "c64-text-wrap"]}))
        (not reason)
        (into
         (cond->
@@ -352,4 +353,4 @@
                                   "FORGET" {:event/type :net-forget}
                                   {:disabled off?
                                    :style-class "c64-button-danger"})]}
-            (w/c64-label (or (:msg net-ui) "") {:dim true})]))))}))
+            (w/c64-label (or (:msg net-ui) "") {:style-class ["c64-label-dim" "c64-text-wrap"]})]))))}))

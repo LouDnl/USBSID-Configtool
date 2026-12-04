@@ -163,7 +163,7 @@
      :style-class "c64-label"}
     {:fx/type     :label
      :text        "              with socket change detection + confirmation."
-     :style-class "c64-label"}]})
+     :style-class ["c64-label" "c64-text-wrap"]}]})
 
 (def links-text-block
   {:fx/type :v-box

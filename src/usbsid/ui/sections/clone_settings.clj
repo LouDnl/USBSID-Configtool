@@ -44,7 +44,7 @@
 
 (defn- value-row
   [label text]
-  (w/c64-narrow-row label (w/c64-label text {:dim true})))
+  (w/c64-narrow-row label (w/c64-label text {:style-class ["c64-label-dim" "c64-text-wrap"]})))
 
 (defn- item-row
   "Return the row of one setting of SID `sid`: a label, combo or slider. A

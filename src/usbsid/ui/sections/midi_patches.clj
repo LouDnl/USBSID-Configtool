@@ -441,7 +441,7 @@
      :on-text-changed   {:event/type :patch-edit :field key}}
     (w/c64-label hint {:dim true})
     (w/c64-label (if-let [e (get errors key)] (error-text fdef e) "")
-                 {:style-class "c64-warning-text"})]})
+                 {:style-class ["c64-warning-text" "c64-text-wrap"]})]})
 
 (defn- arp-rows
   "Offset rows, then the loop start and step count rows."
@@ -471,11 +471,11 @@
      [(w/c64-desc patches-intro)
       (cc/port-header midi-ui hover-popup)]
       blocked
-      (conj (w/c64-label blocked {:style-class "c64-warning-text"}))
+      (conj (w/c64-label blocked {:style-class ["c64-warning-text" "c64-text-wrap"]}))
       (:status-msg midi-ui)
-      (conj (w/c64-label (:status-msg midi-ui)))
+      (conj (w/c64-label (:status-msg midi-ui) {:style-class ["c64-label" "c64-text-wrap"]}))
       (:patch-msg midi-ui)
-      (conj (w/c64-label (:patch-msg midi-ui)))
+      (conj (w/c64-label (:patch-msg midi-ui) {:style-class ["c64-label" "c64-text-wrap"]}))
       :always
       (into
        [(w/c64-separator)
@@ -525,7 +525,7 @@
           (hb :import import-hover "IMPORT SYX" {:event/type :patch-import-syx} {:disabled busy?})]}])
       imp
       (into
-       [(w/c64-label (:summary imp))
+       [(w/c64-label (:summary imp) {:style-class ["c64-label" "c64-text-wrap"]})
         (hb :write-imported write-imported-hover "WRITE IMPORTED" {:event/type :patch-write-imported}
             {:disabled off? :style-class "c64-button-danger"})])
       :always
@@ -536,7 +536,7 @@
          (w/c64-desc (get kind-descs kind))
          (w/c64-desc "Fields start at 0 until a slot is read or a file is loaded. Values are decimal, $hex or 0xhex.")]
         (when-let [e (:form errors)]
-          [(w/c64-label (str "Form: " (error-message {:error e})) {:style-class "c64-warning-text"})])
+          [(w/c64-label (str "Form: " (error-message {:error e})) {:style-class ["c64-warning-text" "c64-text-wrap"]})])
         (if (= :arp kind)
           (arp-rows busy? errors defs texts)
           (map (fn [d] (field-row busy? errors d (get texts (:key d)))) defs)))))))

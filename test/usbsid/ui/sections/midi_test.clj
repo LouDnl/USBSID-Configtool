@@ -77,4 +77,4 @@
     (is (= :v-box (:fx/type d)))
     (is (every? some? (:children d))))
   (let [d (m/midi-section {:config on-cfg :connection {:status :disconnected}})]
-    (is (some #(= "c64-warning-text" (:style-class %)) (:children d)))))
+    (is (some #(some #{"c64-warning-text"} (flatten [(:style-class %)])) (:children d)))))

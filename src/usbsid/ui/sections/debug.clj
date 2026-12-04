@@ -77,10 +77,10 @@
            :style-class "c64-button-danger"}]}
         {:fx/type     :label
          :text        "RESET MCU: USB will disconnect, reconnect required."
-         :style-class "c64-label-dim"}
+         :style-class ["c64-label-dim" "c64-text-wrap"]}
         {:fx/type     :label
          :text        "BOOTLOADER: USB will disconnect and firmware can be copied to USBSID"
-         :style-class "c64-label-dim"}]}]}
+         :style-class ["c64-label-dim" "c64-text-wrap"]}]}]}
 
     (w/c64-separator)
     (w/c64-header "BUS")

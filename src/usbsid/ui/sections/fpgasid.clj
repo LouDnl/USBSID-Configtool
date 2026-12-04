@@ -66,7 +66,7 @@
 
 (defn- value-row
   [label text]
-  (w/c64-narrow-row label (w/c64-label text {:dim true})))
+  (w/c64-narrow-row label (w/c64-label text {:style-class ["c64-label-dim" "c64-text-wrap"]})))
 
 (defn- binary-byte [v]
   (let [s (Integer/toBinaryString v)]
@@ -103,10 +103,11 @@
            :spacing     4
            :children
            (into [(w/c64-label (format "Slot %s: index $%02X, filter bias byte $%02X"
-                                       slot-name (get index slot) (get bias slot)))]
+                                       slot-name (get index slot) (get bias slot))
+                              {:style-class ["c64-label" "c64-text-wrap"]})]
                  (for [sid [1 2]]
                    (w/c64-label (stored-sid-text sid (get-in stored [slot sid]))
-                                {:dim true})))})))
+                                {:style-class ["c64-label-dim" "c64-text-wrap"]})))})))
 
 
 ;;; Live settings
@@ -206,7 +207,7 @@
           (when (< (:fpga-rev diag) plan/min-sid2-rev)
             [(w/c64-label (format "SID 2 settings need FPGA revision %d or higher."
                                   plan/min-sid2-rev)
-                          {:dim true})])
+                          {:style-class ["c64-label-dim" "c64-text-wrap"]})])
           [(w/c64-separator)]
           (diag-view diag)
           [(w/c64-separator)]
