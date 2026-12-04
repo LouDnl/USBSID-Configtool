@@ -42,8 +42,7 @@
    [usbsid.state :as state]
    [usbsid.net :as net]
    [usbsid.sid.bus :as bus]
-   [usbsid.config-model :as model]
-   [usbsid.window-prefs :as w-prefs])
+   [usbsid.config-model :as model])
   (:import
    [java.util.concurrent.locks ReentrantLock]
    [usbsid USBSID USBSIDDevice USBSIDDevice$DeviceInfo
@@ -636,11 +635,6 @@
     (state/log! (str "Opened board serial: "
                      (if (string/blank? serial) "unreadable" serial)))))
 
-(defn- remembered-serial
-  "Return saved serial of the last connected board, nil without one."
-  []
-  (:serial (w-prefs/get-pref :last-board nil)))
-
 (defonce ^{:private true
            :doc "Message of the last listing failure, nil after a success."}
   scan-error (atom nil))
@@ -651,18 +645,16 @@
   once, a pending board choice too. Return that list in the state."
   []
   (try
-    (let [found      (list-boards)
-          remembered (remembered-serial)
-          update-fn  (fn [{:keys [selected]}]
-                       {:detected found
-                        :selected (boards/refreshed-selection found selected
-                                                              remembered)})
-          current    (:boards @state/*state)]
+    (let [found     (list-boards)
+          update-fn (fn [{:keys [selected]}]
+                      {:detected found
+                       :selected (boards/refreshed-selection found selected)})
+          current   (:boards @state/*state)]
       (when (not= current (update-fn current))
         (swap! state/*state update :boards update-fn)
         (let [fresh (update-fn current)
               text  (fn [{:keys [detected selected]}]
-                      (boards/choice-message detected selected remembered))
+                      (boards/choice-message detected selected))
               msg   (text fresh)]
           (when (and msg (not= msg (text current)))
             (state/log! msg))))
@@ -676,19 +668,16 @@
           (state/log! msg)))))
   (get-in @state/*state [:boards :detected]))
 
-(defn- remember-board!
-  "Select an open board and save it as the last board. Skip an unreadable
-  serial. `detected` supplies the label."
+(defn- select-open-board!
+  "Select an open board in `detected`, its own serial without a match. Skip
+  an unreadable serial. Save nothing."
   [detected]
   (let [serial (jv-getserial)]
     (when-not (string/blank? serial)
       (let [board (or (first (filter #(boards/same-board? % {:serial serial})
                                      detected))
                       {:serial serial})]
-        (swap! state/*state assoc-in [:boards :selected] (:serial board))
-        (w-prefs/set-pref! :last-board
-                           {:serial (:serial board)
-                            :label  (boards/board-label board)})))))
+        (swap! state/*state assoc-in [:boards :selected] (:serial board))))))
 
 ;;; Public driver API
 
@@ -831,7 +820,8 @@
 
 (defn connect!
   "Connect to USBSID-Pico: list all boards, open a selected one, or the only
-  one, and save it as last board. Cancel a pending automatic reconnect."
+  one. With several boards refuse without a selection. Cancel a pending
+  automatic reconnect."
   []
   (cancel-reconnect!) ; cancel at once: an attempt may hold board-io
   (with-driver "Connect"
@@ -842,14 +832,14 @@
           (let [selected (get-in @state/*state [:boards :selected])
                 detected (scan-boards!)
                 {:keys [target refuse]}
-                (boards/connect-plan detected selected (remembered-serial))]
+                (boards/connect-plan detected selected)]
             (if refuse
               (state/log! refuse)
               (do
                 ; the driver keeps its target between opens: set it every time
                 (jv-settarget target)
                 (when (open-board!)
-                  (remember-board! detected))))))))))
+                  (select-open-board! detected))))))))))
 
 (defn- close-board!
   "Close an open board and reset the connection state. The caller holds
@@ -962,7 +952,7 @@
     (= :connected (get-in @state/*state [:connection :status]))
     (if (reconnect-current? id)
       (do (swap! state/*state dissoc :reconnect)
-          (remember-board! detected)
+          (select-open-board! detected)
           (state/log! (str "Reconnected to board " serial)))
       (close-board!))
 

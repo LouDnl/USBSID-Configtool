@@ -131,31 +131,54 @@
   (is (boards/picker-visible? [a b c]))
   (is (boards/picker-visible? [a unreadable])))
 
-(deftest default-selection-rules
+(def d (board "E660C0D1C7000D4D" :port "5"))
+
+(deftest refreshed-selection-rules
   (testing "no picker: no selection"
-    (is (nil? (boards/default-selection [] serial-a)))
-    (is (nil? (boards/default-selection [a] serial-a)))
-    (is (nil? (boards/default-selection [b] serial-a)))
-    (is (nil? (boards/default-selection [unreadable] nil))))
-  (testing "remembered present"
-    (is (= b (boards/default-selection [a b] serial-b)))
-    (is (= c (boards/default-selection [a b c] serial-c)))
-    (is (= a (boards/default-selection [b a] "e660c0d1c7000a1a"))))
-  (testing "remembered absent"
-    (is (nil? (boards/default-selection [a b] serial-c)))
-    (is (nil? (boards/default-selection [a b unreadable] serial-c))))
-  (testing "nothing remembered"
-    (is (nil? (boards/default-selection [a b] nil)))
-    (is (nil? (boards/default-selection [a unreadable] ""))))
-  (testing "remembered board on another port"
+    (is (nil? (boards/refreshed-selection [] serial-a)))
+    (is (nil? (boards/refreshed-selection [a] serial-a)))
+    (is (nil? (boards/refreshed-selection [b] serial-a)))
+    (is (nil? (boards/refreshed-selection [unreadable] nil))))
+  (testing "selection kept while detected"
+    (is (= serial-b (boards/refreshed-selection [a b] serial-b)))
+    (is (= serial-c (boards/refreshed-selection [a b c d] serial-c)))
+    (is (= serial-a (boards/refreshed-selection [b a] "e660c0d1c7000a1a"))))
+  (testing "selection gone: nil, no other board"
+    (is (nil? (boards/refreshed-selection [a b] serial-c)))
+    (is (nil? (boards/refreshed-selection [a b d unreadable] serial-c))))
+  (testing "no selection: nothing preselected"
+    (is (nil? (boards/refreshed-selection [a b c d] nil)))
+    (is (nil? (boards/refreshed-selection [a unreadable] ""))))
+  (testing "selected board on another port"
     (let [moved (assoc a :bus 2 :port "4")]
-      (is (= moved (boards/default-selection [b moved] serial-a))))))
+      (is (= serial-a (boards/refreshed-selection [b moved] serial-a))))))
+
+(deftest connect-plan-rules
+  (testing "no picker: first board"
+    (is (= {:target ""} (boards/connect-plan [] nil)))
+    (is (= {:target ""} (boards/connect-plan [b] serial-a))))
+  (testing "four boards without selection: refuse, no target"
+    (is (= {:refuse "Choose a board before CONNECT"}
+           (boards/connect-plan [a b c d] nil)))
+    (is (= {:refuse "Choose a board before CONNECT"}
+           (boards/connect-plan [a b c d] ""))))
+  (testing "selected board opens"
+    (is (= {:target serial-c} (boards/connect-plan [a b c d] serial-c))))
+  (testing "selected board gone: refuse"
+    (is (= {:refuse (str "Board " serial-c " not found, choose a board")}
+           (boards/connect-plan [a b d] serial-c))))
+  (testing "choice message follows plan"
+    (is (= "Choose a board before CONNECT"
+           (boards/choice-message [a b c d] nil)))
+    (is (nil? (boards/choice-message [a b c d] serial-a)))
+    (is (nil? (boards/choice-message [a] nil)))))
 
 (deftest reconnect-rules
   (testing "remembered present, any board count"
     (is (= a (boards/reconnect-target [a] serial-a)))
     (is (= b (boards/reconnect-target [a b] serial-b)))
-    (is (= c (boards/reconnect-target [a b c] serial-c))))
+    (is (= c (boards/reconnect-target [a b c] serial-c)))
+    (is (= c (boards/reconnect-target [a b c d] serial-c))))
   (testing "remembered absent: never another board"
     (is (nil? (boards/reconnect-target [] serial-a)))
     (is (nil? (boards/reconnect-target [b] serial-a)))
@@ -196,7 +219,8 @@
     (is (= [0 1 2] (mapv :index three)))
     (is (= "<no serial>" (:label (peek three))))
     (is (boards/picker-visible? three))
-    (is (= serial-b (:serial (boards/default-selection three serial-b))))))
+    (is (= serial-b (boards/refreshed-selection three serial-b)))
+    (is (nil? (boards/refreshed-selection three nil)))))
 
 (deftest list-boards-replug
   (let [before (:boards (listed false [(info serial-a "USBSID-Pico v1.3" 1 [2] 0)]))

@@ -74,6 +74,8 @@
 
 (def serial-a "E660C0D1C7000A1A")
 (def serial-b "E660C0D1C7000B2B")
+(def serial-c "E660C0D1C7000C3C")
+(def serial-d "E660C0D1C7000D4D")
 
 (defn- info
   [serial index]
@@ -211,6 +213,17 @@
     (is (zero? (opens host)))
     (is (nil? (waiting)))))
 
+(deftest four-boards-nothing-opens-or-selected-at-start
+  (testing "stale saved board from an old prefs file changes nothing"
+    (w-prefs/set-pref! :last-board {:serial serial-b :label "b"})
+    (let [host (sim serial-a serial-b serial-c serial-d)]
+      (with-sim host (tick! host 30))
+      (is (pos? (scans host)))
+      (is (zero? (opens host)))
+      (is (empty? (targets host)))
+      (is (nil? (waiting)))
+      (is (nil? (get-in @state/*state [:boards :selected]))))))
+
 (deftest unchanged-list-writes-nothing
   (let [host   (sim serial-a serial-b)
         writes (atom 0)]
@@ -288,7 +301,7 @@
       (is (= [serial-a] (targets host)))
       (is (nil? (waiting)))
       (is (logged? reconnected-a))
-      (is (= serial-a (:serial (w-prefs/get-pref :last-board nil)))))
+      (is (= serial-a (get-in @state/*state [:boards :selected]))))
     (testing "disconnect runs before the open"
       (is (= [:exit :open]
              (filter #{:exit :open} (map first @(:calls host))))))))
@@ -391,6 +404,27 @@
 (deftest save-reboot-reconnects
   (check-reboot #(event! :save-config)
                 [(bit-and (.get Config$Cfg/SAVE_CONFIG) 0xff) 0]))
+
+(deftest save-reboot-reconnects-among-four-boards
+  (w-prefs/set-pref! :last-board {:serial serial-a :label "a"})
+  (let [host (sim serial-a serial-b serial-c serial-d)]
+    (reset! (:open host) serial-c)
+    (state/set-connection! :connected "0.9.1" "1.5")
+    (with-sim host
+      (event! :save-config)
+      (is (= serial-c (waiting)))
+      (testing "no other board opens while it reboots"
+        (reset! (:attached host) [serial-a serial-b serial-d])
+        (tick! host 6)
+        (is (zero? (opens host))))
+      (testing "its own serial reopens, not a first or saved board"
+        (reset! (:attached host) [serial-a serial-b serial-d serial-c])
+        (tick! host 1)
+        (is (= [serial-c] (targets host)))
+        (is (= serial-c @(:open host)))
+        (is (= :connected (status)))
+        (is (nil? (waiting)))
+        (is (= serial-c (get-in @state/*state [:boards :selected])))))))
 
 (deftest reset-mcu-reconnects
   (check-reboot #(event! :reset-mcu)

@@ -41,8 +41,8 @@ All platforms (Java JAR) -> `usbsid-configtool-x.x.x.jar` + `run.sh` or `run.bat
 
 ## Board selection
 With two or more USBSID-Pico boards attached, a `BOARD` dropdown appears left of CONNECT. It lists each board by serial number and PCB version and is locked while connected.  
-Serial number of the last connected board is saved under a `:last-board` key in `prefs.edn`, in your `usbsid-configtool` settings directory, and preselected while that board is attached.  
-After a reboot started by the Configtool, or a lost connection, it waits up to 20 seconds for that board and reconnects. It never reconnects to another board.  
+No board is preselected or saved: choose one before CONNECT, which stays disabled until then.  
+After a reboot started by the Configtool, or a lost connection, it waits up to 20 seconds for its open board and reconnects. It never reconnects to another board.  
 See the [Configtool manual](https://github.com/LouDnl/USBSID-Pico/blob/master/doc/USBSID-Configtool-manual.adoc) for details and limitations.  
 
 ## Options

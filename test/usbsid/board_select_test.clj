@@ -71,6 +71,7 @@
 (def serial-a "E660C0D1C7000A1A")
 (def serial-b "E660C0D1C7000B2B")
 (def serial-c "E660C0D1C7000C3C")
+(def serial-d "E660C0D1C7000D4D")
 
 (defn- info
   [serial index]
@@ -161,17 +162,24 @@
 
 ;;; Refresh
 
-(deftest refresh-preselects-remembered
-  (let [host (sim serial-a serial-b)]
+(deftest refresh-preselects-nothing
+  (let [host (sim serial-a serial-b serial-c serial-d)]
     (remember! (.toLowerCase ^String serial-b))
     (with-sim host (event! :boards-refresh))
-    (is (= [serial-a serial-b] (detected-serials)))
-    (is (= serial-b (selected)))
+    (is (= [serial-a serial-b serial-c serial-d] (detected-serials)))
+    (is (nil? (selected)))
     (is (zero? (opens host)))
-    (is (empty? (targets host)))))
+    (is (empty? (targets host)))
+    (testing "picker shows no board, CONNECT disabled"
+      (let [view (main/title-bar-right @state/*state)
+            box  (-> view :children first :children second)]
+        (is (= :combo-box (:fx/type box)))
+        (is (nil? (:value box)))
+        (is (true? (:disable (-> view :children second :children second
+                                 :children first))))))))
 
 (deftest refresh-selection-rules
-  (testing "remembered absent: nothing selected"
+  (testing "stale saved board absent: nothing selected"
     (remember! serial-c)
     (with-sim (sim serial-a serial-b) (event! :boards-refresh))
     (is (nil? (selected))))
@@ -184,7 +192,8 @@
         (is (= serial-b (selected)))
         (reset! (:attached host) [serial-a serial-c])
         (event! :boards-refresh)
-        (is (= serial-a (selected))))))
+        (testing "a gone selection clears, no saved board takes over"
+          (is (nil? (selected)))))))
   (testing "one board: no selection"
     (remember! serial-a)
     (with-sim (sim serial-a) (event! :boards-refresh))
@@ -239,14 +248,16 @@
   (let [host (sim serial-a)]
     (with-sim host (event! :connect))
     (is (= [[:enumerate] [:target ""] [:open]] @(:calls host)))
-    (is (= {:serial serial-a :label (str serial-a " - v1.5")} (saved)))))
+    (is (= serial-a (selected)))
+    (is (nil? (saved)))))
 
 (deftest connect-one-other-board
   (remember! serial-a)
   (let [host (sim serial-b)]
     (with-sim host (event! :connect))
     (is (= [""] (targets host)))
-    (is (= serial-b (:serial (saved))))))
+    (is (= serial-b (selected)))
+    (is (= serial-a (:serial (saved))))))
 
 (deftest connect-one-unreadable-board
   (remember! serial-a)
@@ -257,7 +268,6 @@
     (is (= serial-a (:serial (saved))))))
 
 (deftest connect-selection
-  (remember! serial-a)
   (let [host (sim serial-a serial-b)]
     (with-sim host
       (event! :boards-refresh)
@@ -265,30 +275,33 @@
               :fx/event (second (get-in @state/*state [:boards :detected])))
       (event! :connect))
     (is (= [serial-b] (targets host)))
-    (is (= serial-b (:serial (saved))))
+    (is (nil? (saved)))
     (is (= serial-b (selected)))))
 
-(deftest connect-remembered-without-refresh
+(deftest connect-four-boards-stale-saved-board-refuses
   (remember! serial-b)
-  (let [host (sim serial-a serial-b)]
+  (let [host (sim serial-a serial-b serial-c serial-d)]
     (with-sim host (event! :connect))
-    (is (= [serial-b] (targets host)))))
+    (is (zero? (opens host)))
+    (is (empty? (targets host)))
+    (is (logged? "Choose a board before CONNECT"))
+    (is (nil? (selected)))))
 
-(deftest connect-remembered-absent
+(deftest connect-stale-saved-board-absent
   (remember! serial-c)
   (let [host (sim serial-a serial-b)]
     (with-sim host (event! :connect))
     (is (zero? (opens host)))
     (is (empty? (targets host)))
-    (is (logged? (str "Last board " serial-c " not found, choose a board")))
+    (is (logged? "Choose a board before CONNECT"))
     (is (= serial-c (:serial (saved))))
-    (testing "a pick connects"
+    (testing "a pick connects, saves nothing"
       (with-sim host
         (event! :board-selected
                 :fx/event (first (get-in @state/*state [:boards :detected])))
         (event! :connect))
       (is (= [serial-a] (targets host)))
-      (is (= serial-a (:serial (saved)))))))
+      (is (= serial-c (:serial (saved)))))))
 
 (deftest connect-nothing-remembered
   (let [host (sim serial-a serial-b)]
@@ -309,12 +322,17 @@
       (testing "no other board takes its place"
         (is (zero? (opens host)))
         (is (logged? (str "Board " serial-b " not found, choose a board")))
-        (is (= serial-a (selected))))
-      (testing "the shown remembered board connects on a second CONNECT"
-        (event! :connect)
-        (is (= [serial-a] (targets host)))))))
+        (is (nil? (selected))))
+      (testing "a second CONNECT refuses too, saved board unused"
+        (let [choose "Choose a board before CONNECT"
+              n      #(count (filter #{choose} (:log @state/*state)))
+              before (n)]
+          (event! :connect)
+          (is (zero? (opens host)))
+          (is (empty? (targets host)))
+          (is (= (inc before) (n))))))))
 
-(deftest connect-selected-last-board-gone
+(deftest connect-stale-saved-board-gone
   (remember! serial-b)
   (let [host (sim serial-a serial-b serial-c)]
     (with-sim host
@@ -322,18 +340,21 @@
       (reset! (:attached host) [serial-a serial-c])
       (event! :connect))
     (is (zero? (opens host)))
-    (is (logged? (str "Last board " serial-b " not found, choose a board")))))
+    (is (logged? "Choose a board before CONNECT"))))
 
 (deftest target-set-on-every-connect
   (let [host (sim serial-a serial-b)]
-    (remember! serial-b)
     (with-sim host
+      (event! :boards-refresh)
+      (event! :board-selected
+              :fx/event (second (get-in @state/*state [:boards :detected])))
       (event! :connect)
       (disconnect-state!)
       (reset! (:attached host) [serial-a])
       (event! :connect))
     (is (= [serial-b ""] (targets host)))
-    (is (= serial-a (:serial (saved))))))
+    (is (= serial-a (selected)))
+    (is (nil? (saved)))))
 
 (deftest connect-failure-saves-nothing
   (remember! serial-a)
@@ -367,8 +388,14 @@
 (deftest plan-ignores-case
   (let [list [{:serial serial-a} {:serial serial-b}]]
     (is (= {:target serial-b}
-           (boards/connect-plan list (.toLowerCase ^String serial-b) nil)))
-    (is (= {:target ""} (boards/connect-plan [] serial-a serial-a)))))
+           (boards/connect-plan list (.toLowerCase ^String serial-b))))
+    (is (= {:target ""} (boards/connect-plan [] serial-a)))))
+
+(deftest plan-four-boards-without-selection
+  (let [list (mapv #(hash-map :serial %) [serial-a serial-b serial-c serial-d])]
+    (is (= {:refuse "Choose a board before CONNECT"}
+           (boards/connect-plan list nil)))
+    (is (not (contains? (boards/connect-plan list nil) :target)))))
 
 ;;; Title bar view data
 
@@ -441,7 +468,7 @@
 (deftest choice-message-logged-once
   (remember! serial-c)
   (let [host (sim serial-a serial-b)
-        text (str "Last board " serial-c " not found, choose a board")]
+        text "Choose a board before CONNECT"]
     (with-sim host
       (event! :boards-refresh)
       (event! :boards-refresh))

@@ -114,14 +114,6 @@
   [boards serial]
   (first (filter #(same-board? % {:serial serial}) boards)))
 
-(defn default-selection
-  "Return a board to preselect from `boards` for remembered serial
-  `remembered`. Nil without a picker (opening takes no target), and nil when
-  the remembered board is not detected."
-  [boards remembered]
-  (when (picker-visible? boards)
-    (find-serial boards remembered)))
-
 (defn reconnect-target
   "Return a board that an automatic reconnect opens: the entry of `boards` with
   serial `serial`, else nil. Never another board, a single attached one
@@ -138,10 +130,9 @@
 
 (defn refreshed-selection
   "Return serial selected after a refresh to `boards`: `selected` while
-  detected, else the remembered board, else nil. Nil without a picker."
-  [boards selected remembered]
-  (:serial (or (selected-board boards selected)
-               (default-selection boards remembered))))
+  detected, else nil. Nil without a picker. Never preselect a board."
+  [boards selected]
+  (:serial (selected-board boards selected)))
 
 (defn choice-needed?
   "True when a picker shows without a selected board. CONNECT stays disabled."
@@ -151,30 +142,25 @@
 
 (defn connect-plan
   "Decide how a manual connect opens. `boards` is a fresh list, `selected`
-  the serial selected before a refresh, `remembered` a saved serial. Return
-  {:target serial}, empty for the first board, or {:refuse message}. A selected
-  board gone from a list with a picker refuses, no other board takes its
-  place."
-  [boards selected remembered]
+  the serial selected before a refresh. Return {:target serial}, empty for
+  the first board, or {:refuse message}. With a picker only a selected board
+  opens: a blank selection or a board gone from that list refuses, no other
+  board takes its place."
+  [boards selected]
   (if-not (picker-visible? boards)
     {:target ""}
-    (let [wanted (if (string/blank? selected) remembered selected)]
-      (cond
-        (find-serial boards wanted)
-        {:target (:serial (find-serial boards wanted))}
+    (cond
+      (find-serial boards selected)
+      {:target (:serial (find-serial boards selected))}
 
-        (string/blank? wanted)
-        {:refuse "Choose a board before CONNECT"}
+      (string/blank? selected)
+      {:refuse "Choose a board before CONNECT"}
 
-        :else
-        {:refuse (str (if (same-board? {:serial wanted} {:serial remembered})
-                        "Last board "
-                        "Board ")
-                      wanted " not found, choose a board")}))))
+      :else
+      {:refuse (str "Board " selected " not found, choose a board")})))
 
 (defn choice-message
-  "Return the text asking for a board choice, nil while no choice is needed.
-  `remembered` is the saved serial."
-  [boards selected remembered]
+  "Return text asking for a board choice, nil while no choice is needed."
+  [boards selected]
   (when (choice-needed? boards selected)
-    (:refuse (connect-plan boards selected remembered))))
+    (:refuse (connect-plan boards selected))))

@@ -88,7 +88,7 @@
   (Platform/setImplicitExit false)
   (reset! renderer (new-renderer))
   (fx/mount-renderer state/*state @renderer)
-  (driver/refresh-boards!) ; preselect the last board
+  (driver/refresh-boards!) ; list boards, select none
   (driver/reset-link-monitor!)
   (monitor/start! #'driver/link-tick! driver/tick-ms)
   (Platform/runLater
