@@ -38,7 +38,8 @@
   (:require
    [clojure.string :as string]
    [clojure.test :refer [deftest is testing]]
-   [usbsid.ui.sections.clone :as c]))
+   [usbsid.ui.sections.clone :as c]
+   [usbsid.ui.sections.tesid :as s-tesid]))
 
 (defn- caps
   [& {:as over}]
@@ -360,3 +361,35 @@
     (is (= {:event/type :clone-select-socket :section :armsid}
            (:on-value-changed combo)))
     (is (false? (:disable combo)))))
+
+;;; Chips without readback
+
+(def tesid-cfg (assoc cfg :socket-two {:chiptype :tesid :enabled true :dualsid false
+                                       :sid1 {:type :mos8580}}))
+(def tesid-conn (assoc conn :chiptwo :tesid))
+(def tesid-caps (caps :chip :tesid :chip-type 10 :flags #{:sid-ok :set-type}))
+
+(deftest gate-type-only-chip
+  (let [g (gate :chip-key :tesid :socket-key :socket-two :config tesid-cfg
+                :connection tesid-conn :caps tesid-caps)]
+    (is (:ok g)))
+  (is (= :no-chip-here (:reason (gate :chip-key :tesid :connection tesid-conn)))))
+
+(deftest section-without-readback
+  (let [d (section :chip-key :tesid :config tesid-cfg :connection tesid-conn
+                   :clone-ui {:socket-two {:chip :tesid :caps {1 tesid-caps}}})
+        texts (set (keep :text (nodes d)))]
+    (is (some #(= "TESID CLONE CHIP" %) texts))
+    (is (some #(and (string? %) (string/includes? % c/no-readback-text)) texts))
+    (is (contains? (set (keep :text (buttons d))) "APPLY")))
+  (testing "a chip with readback gets no such line"
+    (is (not-any? #(and (string? (:text %)) (string/includes? (:text %) c/no-readback-text))
+                  (nodes (section))))))
+
+(deftest sync-confirm-tesid
+  (is (string/includes? (c/sync-confirm-text :tesid) "TESID stores nothing")))
+
+(deftest tesid-section-shows-the-intro
+  (let [d (s-tesid/tesid-section {:config tesid-cfg :connection tesid-conn :hover-popup nil
+                                  :clone-ui {:socket-two {:chip :tesid :caps {1 tesid-caps}}}})]
+    (is (some #(= s-tesid/intro-text (:text %)) (nodes d)))))

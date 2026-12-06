@@ -49,7 +49,7 @@
 
 (def shell-chips
   "Chip keys that use this shell for their nav section."
-  #{:armsid :arm2sid :fpgasid :pdsid :skpico :backsid :sidemu})
+  #{:armsid :arm2sid :fpgasid :pdsid :skpico :backsid :sidemu :tesid})
 
 (defn shell-chip?
   "True when `k` is a chip key shown through the clone shell."
@@ -121,7 +121,7 @@
   chip `chip-key` in `socket-key` may be used. Keys of `m`: `:connection`,
   `:config`, `:chip-key`, `:socket-key`."
   [{:keys [connection config chip-key socket-key]}]
-  (let [chip-gate (bus/can-run? {:chiptype chip-key})]
+  (let [chip-gate (bus/can-run? {:chiptype chip-key :type-only true})]
     (cond
       (not= :connected (:status connection))
       :disconnected
@@ -136,7 +136,7 @@
       :no-chip-here
 
       :else
-      (let [g (bus/can-run? (bus/gate-input config socket-key 1))]
+      (let [g (bus/can-run? (assoc (bus/gate-input config socket-key 1) :type-only true))]
         (when-not (:ok g) (:reason g))))))
 
 (defn gate-view
@@ -300,6 +300,10 @@
      (map (fn [label st] (str label ": " (driver/clone-status->text st)))
           sync-labels (:statuses r)))))
 
+(def no-readback-text
+  (str "No readback: a type change is not verified, the board sends its "
+       "SID type to the chip at boot."))
+
 (def u64-fmopl-text
   "FMOpl is not available on Ultimate64 firmware.")
 
@@ -326,7 +330,7 @@
 
 (def sync-text
   (str "Sync writes the chip's current settings, including live changes, to "
-       "the chip's flash (SKPico, SIDEmu). ARMSID, ARM2SID and FPGASID "
+       "the chip's flash (SKPico, SIDEmu). ARMSID, ARM2SID, FPGASID and TESID "
        "settings are never stored."))
 
 (def safety-text
@@ -349,6 +353,9 @@
 
          :backsid
          "BackSID stores its type by itself."
+
+         :tesid
+         "TESID stores nothing: the board sends its SID type at boot."
 
          :pdsid
          "PDsid has no save operation."
@@ -406,6 +413,8 @@
                   (nil? caps)        "Capabilities not read yet."
                   (not (:ok caps))   (driver/clone-status->text (:status caps))
                   (not usable?)      "The chip cannot change this SID type."
+                  (not (contains? (:flags caps) :read-type))
+                  (str (persistence-text (:persistence caps)) ". " no-readback-text)
                   :else              (persistence-text (:persistence caps)))]
     {:fx/type     :v-box
      :style-class "c64-vbox"

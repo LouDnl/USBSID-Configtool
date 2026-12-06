@@ -52,7 +52,7 @@ See the [Configtool manual](https://github.com/LouDnl/USBSID-Pico/blob/master/do
 - Clock configuration
 - LED configuration
 - PCB related feature configuration
-- Clone chip configuration screens for FPGASID, ARMSID, ARM2SID, PDsid, SIDKick-pico, BackSID and SIDEmu
+- Clone chip configuration screens for FPGASID, ARMSID, ARM2SID, PDsid, SIDKick-pico, BackSID, SIDEmu and TESID
 - Save your favorite configs to an INI file
 - Import your favorite configs back in and write them to USBSID-Pico
   * Fully compatible with `cfg_usbsid` INI files

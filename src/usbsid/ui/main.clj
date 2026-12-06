@@ -56,6 +56,7 @@
    [usbsid.ui.sections.sidemu :as s-sidemu]
    [usbsid.ui.sections.skpico :as s-skpico]
    [usbsid.ui.sections.backsid :as s-backsid]
+   [usbsid.ui.sections.tesid :as s-tesid]
    [usbsid.ui.sections.midi :as s-midi]
    [usbsid.ui.sections.network :as s-net]
    [usbsid.window-prefs :as w-prefs])
@@ -93,7 +94,8 @@
    {:key :pdsid     :label "PDSID"}
    {:key :skpico    :label "SKPICO"}
    {:key :backsid   :label "BACKSID"}
-   {:key :sidemu    :label "SIDEMU"}])
+   {:key :sidemu    :label "SIDEMU"}
+   {:key :tesid     :label "TESID"}])
 
 (defn- logo-image
   "Well what do you think it is?"
@@ -360,6 +362,10 @@
                                             :connection  connection
                                             :clone-ui    clone-ui
                                             :hover-popup hover-popup})
+     :tesid     (s-tesid/tesid-section {:config      config
+                                        :connection  connection
+                                        :clone-ui    clone-ui
+                                        :hover-popup hover-popup})
      {:fx/type     :label
       :text        "Select a section"
       :style-class "c64-label"})})

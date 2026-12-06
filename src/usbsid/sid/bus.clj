@@ -72,6 +72,11 @@
   "List the chip keys raw bus sequences may talk to."
   #{:skpico :armsid :arm2sid :fpgasid :pdsid :backsid :sidemu})
 
+(def type-only-chips
+  "List the chip keys without a bus config whose SID type the firmware
+  clone commands still set."
+  #{:tesid})
+
 (def ^:private valid-bases #{0x00 0x20 0x40 0x60})
 
 ;;; Addressing
@@ -187,6 +192,8 @@
   "Check whether a raw bus sequence may start. `m` is a flat map with
   `:chiptype`, `:need-confirmation`, `:config-unacknowledged`, `:mirrored`,
   optional `:enabled` and `:dualsid` (false refuses) and `:sid` (1 or 2).
+  `:type-only` true also passes a chip of `type-only-chips`, for the firmware
+  clone commands that need no bus config.
   Return `{:ok true :reason :ok}` or `{:ok false :reason kw}`."
   [m]
   (let [chip   (:chiptype m)
@@ -195,7 +202,9 @@
                  (= :real chip)                   :real
                  (= :unknown chip)                :unknown
                  (= :redipsid chip)               :redipsid
-                 (not (contains? clone-chips chip)) :unsupported-chip
+                 (not (or (contains? clone-chips chip)
+                          (and (:type-only m) (contains? type-only-chips chip))))
+                 :unsupported-chip
                  (:need-confirmation m)           :need-confirmation
                  (:config-unacknowledged m)       :config-unacknowledged
                  (:mirrored m)                    :mirrored
