@@ -177,7 +177,7 @@
         all-bits 0xFD]
     (testing "legacy and unknown versions support nothing"
       (doseq [k [:features-byte :midi-state :sysex :sid-patch-dump :ccmap
-                 :c64-app :net :wifi :nsd :bt-nsd]]
+                 :clone :c64-app :net :wifi :nsd :bt-nsd]]
         (is (false? (model/supports? (c "0.7.7" all-bits) k)) (str k))
         (is (false? (model/supports? (c nil all-bits) k)) (str k))
         (is (false? (model/supports? (c "garbage" all-bits) k)) (str k))
@@ -189,11 +189,13 @@
       (is (false? (model/supports? (c "0.8.0" nil) :features-byte)))
       (is (false? (model/supports? (c "0.9.0" all-bits) :sid-patch-dump)))
       (is (false? (model/supports? (c "0.9.0" all-bits) :ccmap)))
+      (is (false? (model/supports? (c "0.9.0" all-bits) :clone)))
       (is (false? (model/supports? (c "0.9.0" all-bits) :c64-app))))
     (testing "newer than 0.9.0"
       (doseq [fw ["0.9.1" "0.10.0" "1.0.0"]]
         (is (true? (model/supports? (c fw 0) :sid-patch-dump)) fw)
-        (is (true? (model/supports? (c fw nil) :ccmap)) fw))
+        (is (true? (model/supports? (c fw nil) :ccmap)) fw)
+        (is (true? (model/supports? (c fw nil) :clone)) fw))
       (is (true?  (model/supports? (c "0.9.1" 0x80) :c64-app)))
       (is (false? (model/supports? (c "0.9.1" 0x7F) :c64-app)))
       (is (false? (model/supports? (c "0.9.1" nil) :c64-app))))

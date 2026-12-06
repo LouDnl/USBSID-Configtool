@@ -24,7 +24,6 @@
                   driver/clone-caps         no-board
                   driver/clone-set-sidtype! no-board
                   driver/clone-sync!        no-board
-                  driver/features           no-board
                   driver/read-config!       (fn [] (future nil))]
       (f))
     (reset! state/*state state/initial-state)))
@@ -38,7 +37,7 @@
   "Put a connected board with `chip` in socket one into the state."
   [chip & {:keys [dual]}]
   (swap! state/*state assoc
-         :connection {:status :connected :fw-version "0.9.1" :features 0x02
+         :connection {:status :connected :fw-version "0.9.1" :features 0x00
                       :chipone chip :chiptwo :real}
          :config {:need-confirmation false :mirrored false
                   :socket-one {:chiptype chip :enabled true :dualsid (boolean dual)

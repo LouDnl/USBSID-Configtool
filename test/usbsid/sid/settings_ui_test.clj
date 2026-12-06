@@ -33,7 +33,7 @@
   "Put a connected board with `chip` in socket one into the state."
   [chip & {:keys [dual]}]
   (swap! state/*state assoc
-         :connection {:status :connected :fw-version "0.9.1" :features 0x02
+         :connection {:status :connected :fw-version "0.9.1" :features 0x00
                       :chipone chip :chiptwo :real}
          :config {:need-confirmation false :mirrored false
                   :socket-one {:chiptype chip :enabled true :dualsid (boolean dual)
@@ -567,8 +567,7 @@
   (let [io (atom 0)
         no (fn [& _] (swap! io inc) (throw (ex-info "device access in a view" {})))]
     (with-redefs [driver/run-clone-plan! no
-                  driver/clone-caps      no
-                  driver/features        no]
+                  driver/clone-caps      no]
       (doseq [chip [:fpgasid :armsid :arm2sid :pdsid :sidemu :skpico :backsid]]
         (setup! chip)
         (let [d (:content (panel chip))]

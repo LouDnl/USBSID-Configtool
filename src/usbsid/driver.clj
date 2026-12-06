@@ -1613,12 +1613,6 @@
 
 ;; Every Java call of this section sits in a jv-* fn, tests redefine those.
 
-(def clone-feature-bit
-  "US_FEATURES bit of the clone chip commands."
-  0x02)
-
-(defn- jv-features [] (.USBSID_getfeatures ^USBSID @drv-atom))
-
 (defn- jv-caps [socket sid]
   (.USBSID_clonegetcaps ^USBSID @drv-atom (int socket) (int sid)))
 
@@ -1660,32 +1654,12 @@
     "The firmware has no clone chip commands or sent no reply"
     (get clone-status-texts status (str "Unknown clone status " status))))
 
-(defn features
-  "Read the firmware feature bits (US_FEATURES). Return 0..255, or nil when
-  firmware predates this command, no board is open or the read fails."
-  []
-  (when (model/fw-at-least? (get-in @state/*state [:connection :fw-version]) [0 8 0])
-    (try
-      (let [v (jv-features)]
-        (when (and (integer? v) (<= 0 v 0xFF)) (long v)))
-      (catch Exception _ nil))))
-
-(defn clone-supported?
-  "Return true when feature bits `feats` (default: read from a board) have
-  the clone chip bit set."
-  ([] (clone-supported? (features)))
-  ([feats]
-   (and (integer? feats)
-        (<= 0 feats 0xFF)
-        (pos? (bit-and (long feats) clone-feature-bit)))))
-
 (defn- clone-available?
-  "Return true when a board is open and its feature bits include the clone
-  bit. Prefer the bits cached at connect over a live read."
+  "Return true when a board is open and its firmware version supports clone
+  chip commands."
   []
   (and (some? @drv-atom)
-       (let [cached (get-in @state/*state [:connection :features])]
-         (clone-supported? (if (integer? cached) cached (features))))))
+       (model/supports? (:connection @state/*state) :clone)))
 
 (def ^:private persistence-keys {0 :volatile 1 :auto 2 :explicit})
 
@@ -1760,7 +1734,7 @@
 
 (defn- clone-command!
   "Run `f` (returns a result map) under the bus lock. Return a refusal map
-  when its clone bit is clear or the bus is busy, and an error map when `f`
+  without clone command support or on a busy bus, and an error map when `f`
   throws. Never throw."
   [label f]
   (let [refuse (fn [reason msg]
@@ -2026,7 +2000,7 @@
   "Run bus plan `plan` (see `usbsid.sid.bus`) on the chip `chip` (key) of SID
   `sid` in socket `socket`. Refuse before any bus access when: no board is
   open, a plan is malformed or a session runs, stored config fails `bus/can-run?`,
-  firmware lacks a clone bit, board capabilities are missing, not OK,
+  firmware lacks clone commands, board capabilities are missing, not OK,
   without a SID_OK flag or of another chip, or the config awaits an
   acknowledge. Opts: `:base` chip base address (default: SID address of
   the stored config), `:ms-margin`, `:config` (default: current state config).

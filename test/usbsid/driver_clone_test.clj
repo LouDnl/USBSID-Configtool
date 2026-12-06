@@ -85,13 +85,12 @@
 
 (defn- run-board
   "Call `(f calls)` with the Java calls redefined and `state/*state` set up.
-  Options: `:cached` features in state (default 0x02), `:live` features of
-  a board read (default the cached value), `:fw`, `:config`, `:caps`,
+  Options: `:fw`, `:features` in state (default 0), `:config`, `:caps`,
   `:ack` (byte, nil = no reply, :throw), `:reads` (queue for reads),
   `:set-result`, `:sync-result`, `:connected`. Return `(f calls)`; `calls`
   is an atom of `[kind & args]` vectors."
-  [{:keys [cached live fw config caps ack reads set-result sync-result connected]
-    :or   {cached 0x02 fw "0.9.1" ack 0 connected true}}
+  [{:keys [fw features config caps ack reads set-result sync-result connected]
+    :or   {fw "0.9.1" features 0 ack 0 connected true}}
    f]
   (let [calls (atom [])
         rec   (fn [& a] (swap! calls conj (vec a)))
@@ -99,12 +98,11 @@
         orig  @state/*state]
     (try
       (swap! state/*state assoc
-             :connection {:fw-version fw :features cached}
+             :connection {:fw-version fw :features features}
              :config config
              :log [])
       (with-redefs [driver/drv-atom         (atom :board)
                     driver/connected?       (fn [] connected)
-                    driver/jv-features      (fn [] (rec :features) (if (some? live) live (or cached -1)))
                     driver/jv-caps          (fn [s n] (rec :caps s n) caps)
                     driver/jv-set-sidtype   (fn [s n t v] (rec :set s n t v) set-result)
                     driver/jv-sync          (fn [m] (rec :sync m) sync-result)
@@ -124,7 +122,7 @@
 (defn- bus-traffic? [calls]
   (boolean (some #{:packet :read :sleep} (kinds calls))))
 
-;;; Status text, features
+;;; Status text, firmware gate
 
 (deftest status-texts
   (testing "all nine CloneStatus codes have their own text"
@@ -138,34 +136,20 @@
     (is (= "Not selected" (driver/clone-status->text 0xFF)))
     (is (= "Unknown clone status 42" (driver/clone-status->text 42)))))
 
-(deftest clone-supported-bits
-  (testing "bit 0x02 decides"
-    (doseq [f [0x02 0x03 0x06 0x12 0xFF]]
-      (is (true? (driver/clone-supported? f)) (str f)))
-    (doseq [f [0x00 0x01 0x04 0xFD 0xFC]]
-      (is (false? (driver/clone-supported? f)) (str f))))
-  (testing "no integer in range is no support"
-    (is (false? (driver/clone-supported? nil)))
-    (is (false? (driver/clone-supported? -1)))
-    (is (false? (driver/clone-supported? 256)))))
-
-(deftest features-read
-  (testing "the live value, 0 included"
-    (is (= 0x82 (run-board {:live 0x82} (fn [_] (driver/features)))))
-    (is (= 0 (run-board {:live 0} (fn [_] (driver/features)))))
-    (is (true? (run-board {:live 0x02} (fn [_] (driver/clone-supported?)))))
-    (is (false? (run-board {:live 0x01} (fn [_] (driver/clone-supported?))))))
-  (testing "-1, an out of range value and a throw are nil"
-    (is (nil? (run-board {:live -1} (fn [_] (driver/features)))))
-    (is (nil? (run-board {:live 300} (fn [_] (driver/features)))))
-    (is (nil? (run-board {} (fn [_]
-                              (with-redefs [driver/jv-features (fn [] (throw (ex-info "x" {})))]
-                                (driver/features)))))))
-  (testing "no Java call below firmware 0.8.0"
-    (let [calls (atom nil)]
-      (is (nil? (run-board {:fw "0.7.7" :live 0x02}
-                           (fn [c] (reset! calls c) (driver/features)))))
-      (is (empty? @@calls)))))
+(deftest clone-gate-by-firmware
+  (testing "up to 0.9.0 or unknown: refused with every feature bit set, no Java call"
+    (doseq [fw ["0.7.7" "0.9.0" "garbage" nil]]
+      (let [calls (atom nil)]
+        (is (nil? (run-board {:fw fw :features 0xFF :caps armsid-caps}
+                             (fn [c] (reset! calls c) (driver/clone-caps 1 1))))
+            (str fw))
+        (is (empty? @@calls) (str fw)))))
+  (testing "newer than 0.9.0: accepted without feature bits"
+    (doseq [fw ["0.9.1" "0.10.0" "1.0.0"]
+            f  [0 nil]]
+      (is (= :armsid (:chip (run-board {:fw fw :features f :caps armsid-caps}
+                                       (fn [_] (driver/clone-caps 1 1)))))
+          (str fw " " f)))))
 
 ;;; Caps
 
@@ -202,9 +186,9 @@
              (run-board {:caps armsid-caps}
                         (fn [c] (reset! calls c) [(driver/clone-caps 0 1) (driver/clone-caps 1 3)]))))
       (is (empty? @@calls))))
-  (testing "clone bit clear: refused before the Java call"
+  (testing "firmware without clone commands: refused before the Java call"
     (let [calls (atom nil)]
-      (is (nil? (run-board {:cached 0x01 :caps armsid-caps}
+      (is (nil? (run-board {:fw "0.9.0" :caps armsid-caps}
                            (fn [c] (reset! calls c) (driver/clone-caps 1 1)))))
       (is (empty? @@calls))))
   (testing "a throw is nil"
@@ -248,9 +232,9 @@
                            (fn [c] (reset! calls c) @(driver/clone-set-sidtype! 3 1 2 0)))]
       (is (= 1 (:status r)))
       (is (empty? @@calls))))
-  (testing "clone bit clear: refused, no Java call, logged"
+  (testing "firmware without clone commands: refused, no Java call, logged"
     (let [calls (atom nil)
-          r     (run-board {:cached 0x00}
+          r     (run-board {:fw "0.9.0"}
                            (fn [c] (reset! calls c) @(driver/clone-set-sidtype! 1 1 2 0)))]
       (is (false? (:ok r)))
       (is (= :no-clone-fw (:error r)))
@@ -357,8 +341,8 @@
                            (fn [c] (reset! calls c) @(driver/clone-sync! 4)))]
       (is (= 1 (:status r)))
       (is (empty? @@calls))))
-  (testing "clone bit clear: refused"
-    (let [r (run-board {:cached 0x00} (fn [_] @(driver/clone-sync! 0)))]
+  (testing "firmware without clone commands: refused"
+    (let [r (run-board {:fw "0.9.0"} (fn [_] @(driver/clone-sync! 0)))]
       (is (= :no-clone-fw (:error r))))))
 
 ;;; Packets and io adapter
@@ -503,7 +487,7 @@
 (deftest plan-gate-refusals
   (testing "each refusal reports a reason and touches no bus"
     (doseq [[label m chip reason]
-            [["clone bit clear"      {:cached 0x01}                          :armsid :no-clone-fw]
+            [["firmware too old"     {:fw "0.9.0"}                           :armsid :no-clone-fw]
              ["no caps reply"        {:caps nil}                             :armsid :no-caps]
              ["caps busy"            {:caps (caps 3 0x0C 1 3 2 0x39 7)}      :armsid :caps-status]
              ["caps error status"    {:caps (caps 3 0x0C 1 3 2 0x39 2)}      :armsid :caps-status]

@@ -129,7 +129,7 @@
       (not (:ok chip-gate))
       (:reason chip-gate)
 
-      (not (driver/clone-supported? (:features connection)))
+      (not (model/supports? connection :clone))
       :no-clone-fw
 
       (not= chip-key (get-in config [socket-key :chiptype]))

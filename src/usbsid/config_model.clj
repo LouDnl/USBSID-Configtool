@@ -104,9 +104,13 @@
    a version strictly above this triple."
   [0 9 0])
 
+(def clone-fw-floor
+  "Last firmware version without clone chip commands. Clone chip support
+  needs a version strictly above this triple."
+  [0 9 0])
+
 (def feature-bits
-  "US_FEATURES reply bits, from usbsid_protocol.h. Bit 1 (0x02) is the clone
-  chip commands bit, read with `usbsid.driver/clone-supported?`."
+  "US_FEATURES reply bits, from usbsid_protocol.h. Bit 1 (0x02) is unused."
   {:rp2350    0x01
    :rgbvu     0x04
    :piouart   0x08
@@ -124,8 +128,9 @@
 
 (defn supports?
   "True when a connection map supports the capability key. Read
-   :fw-version and :features from the connection. Unknown version or a
-   missing features byte means unsupported."
+   :fw-version and :features from the connection. Unknown version means
+   unsupported, as does a missing features byte for a feature bit
+   capability."
   [connection cap]
   (let [fw     (:fw-version connection)
         feats  (decode-features (:features connection))
@@ -138,6 +143,7 @@
        :sysex          v08?
        :sid-patch-dump fresh?
        :ccmap          fresh?
+       :clone          (fw-newer-than? fw clone-fw-floor)
        :c64-app        (and fresh? (:emulator feats))
        :net            (and v08? (:net feats))
        :wifi           (and v08? (:net feats))

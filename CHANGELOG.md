@@ -2,26 +2,27 @@
 Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/releases) for more information on version changes
 
 #### Version: Unreleased
-* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
-* Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
-* Refuse board actions when no board is connected instead of raising an error
-* Require a board choice with several boards attached, no board is preselected or remembered
-* Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
-* Wrap long and changing texts in the GUI
-* Fix an error when a view redraws below an open hover popup
-* Update bundled Java driver to 1.3.0
 * Add a board selector when several USBSID-Pico boards are attached
-* Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
-* Show the PDsid firmware version in hex and decimal
 * Add clone chip settings views with a SID type selector and chip sync per socket, needs firmware with clone commands
 * Add PDsid and BackSID views with read only settings
 * Add ARMSID and ARM2SID filter settings, show the ARM2SID emulation mode and address map read only
 * Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
 * Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
 * Add FPGASID live view: read and write the live settings per SID, show diagnostics and the stored slots read only
-* Refuse a network apply when the network config of the board is not read
 * Add USB RX ringbuffer setting
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
+* Update bundled Java driver to 1.3.0
+* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
+* Gate clone chip support on firmware version
+* Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
+* Refuse board actions when no board is connected instead of raising an error
+* Require a board choice with several boards attached, no board is preselected or remembered
+* Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
+* Wrap long and changing texts in the GUI
+* Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
+* Show the PDsid firmware version in hex and decimal
+* Refuse a network apply when the network config of the board is not read
+* Fix an error when a view redraws below an open hover popup
 
 #### Version: 0.4.8
 * Relicense from EPL-2.0 to GPL-3.0-or-later with a GPLv3 section 7 exception for Clojure and other EPL libraries

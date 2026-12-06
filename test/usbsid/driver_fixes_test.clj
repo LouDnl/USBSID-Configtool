@@ -147,7 +147,7 @@
     (try
       (swap! state/*state assoc :log []
              :connection {:status :disconnected :fw-line :v0_7 :fw-version "0.9.1"
-                          :features 0x02})
+                          :features 0x00})
       (with-redefs [driver/drv-atom                (atom nil)
                     driver/connected?              (fn [] false)
                     driver/set-cfg                 (rec :set-cfg)

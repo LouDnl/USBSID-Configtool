@@ -24,7 +24,7 @@
 
 (defn- setup! []
   (swap! state/*state assoc
-         :connection {:status :connected :fw-version "0.9.1" :features 0x02
+         :connection {:status :connected :fw-version "0.9.1" :features 0x00
                       :chipone :real :chiptwo :fpgasid}
          :config {:need-confirmation false :mirrored false
                   :socket-one {:chiptype :real :enabled true :dualsid false
@@ -243,7 +243,6 @@
         no (fn [& _] (swap! io inc) (throw (ex-info "device access in a view" {})))]
     (with-redefs [driver/run-clone-plan!    no
                   driver/clone-caps         no
-                  driver/features           no
                   driver/read-config!       no
                   driver/read-config-command no
                   chip/read-clone-chip      no

@@ -60,7 +60,7 @@
   [& {:keys [connected] :or {connected true}}]
   (swap! state/*state assoc
          :connection {:status (if connected :connected :disconnected)
-                      :fw-version "0.9.1" :features 0x02
+                      :fw-version "0.9.1" :features 0x00
                       :chipone :armsid :chiptwo :real}
          :config {:need-confirmation false :mirrored false
                   :socket-one {:chiptype :armsid :enabled true :dualsid false

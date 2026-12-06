@@ -48,7 +48,7 @@
           :persistence :volatile :flags #{:sid-ok :set-type :read-type}}
          over))
 
-(def conn {:status :connected :fw-version "0.9.1" :features 0x02
+(def conn {:status :connected :fw-version "0.9.1" :features 0x00
            :chipone :armsid :chiptwo :real})
 
 (def cfg {:need-confirmation false :mirrored false
@@ -170,9 +170,11 @@
 
 (deftest gate-other-refusals
   (is (= :disconnected (:reason (gate :connection (assoc conn :status :disconnected)))))
-  (testing "firmware without the clone bit"
-    (is (= :no-clone-fw (:reason (gate :connection (assoc conn :features 0x30)))))
-    (is (= :no-clone-fw (:reason (gate :connection (dissoc conn :features))))))
+  (testing "firmware without clone commands"
+    (is (= :no-clone-fw (:reason (gate :connection (assoc conn :fw-version "0.9.0")))))
+    (is (= :no-clone-fw (:reason (gate :connection (dissoc conn :fw-version))))))
+  (testing "the features byte does not gate"
+    (is (:ok (gate :connection (dissoc conn :features)))))
   (testing "the socket holds another chip"
     (is (= :no-chip-here (:reason (gate :socket-key :socket-two))))
     (is (= :no-chip-here (:reason (gate :socket-key nil)))))
@@ -290,7 +292,7 @@
 
 (deftest section-gate-notice-has-no-buttons
   (doseq [d [(section :connection (assoc conn :status :disconnected))
-             (section :connection (assoc conn :features 0x30))
+             (section :connection (assoc conn :fw-version "0.9.0"))
              (section :chip-key :real :connection (assoc conn :chipone :real))
              (section :clone-ui {:socket-one {:chip :armsid :caps {1 (caps :chip :skpico)}}})]]
     (is (empty? (buttons d)))
