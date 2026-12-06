@@ -51,9 +51,11 @@
    [usbsid.sid.pdsid-plan :as pd-plan]
    [usbsid.sid.sidemu-plan :as se-plan]
    [usbsid.sid.skpico-plan :as sk-plan]
+   [usbsid.sid.tesid-plan :as te-plan]
    [usbsid.ui.dialogs :as dialogs]
    [usbsid.ui.sections.clone :as s-clone]
    [usbsid.ui.sections.midi :as s-midi]
+   [usbsid.ui.sections.tesid :as s-tesid]
    [usbsid.ui.sections.midi-patches :as s-patches]
    [usbsid.ui.sections.network :as s-net]
    [usbsid.window-prefs :as w-prefs]
@@ -700,6 +702,8 @@
                (update m socket-key dissoc :values :staged)
                m)))))
 
+(declare tesid-resend!)
+
 (defmethod handle :clone-set-type [{:keys [section socket sid]}]
   (let [s     @state/*state
         ctx   (clone-ctx section socket)
@@ -727,7 +731,8 @@
                   ok (update-in [socket :type-staged] dissoc sid))))
              (forget-chip-values! section socket)
              (when (and (map? r) (some? (:status r))) (deref (driver/read-config!)))
-             (swap! state/*state state/prune-clone-ui))))))))
+             (swap! state/*state state/prune-clone-ui)
+             (when (and ok (= :tesid section)) (tesid-resend! socket)))))))))
 
 (defmethod handle :clone-sync [{:keys [section socket]}]
   (let [s    @state/*state
@@ -1182,3 +1187,38 @@
                      (do (state/clone-ui-update! update-in [socket :staged] dissoc sid)
                          (recur more texts))
                      (state/clone-ui-assoc! socket :msg (string/join "\n" texts)))))))))))))
+
+;;; TESID settings
+;; Write only: staged in the form and sent all at once.
+
+(defn- tesid-resend!
+  "Send the last sent TESID settings of `socket-key` again after a type
+   change, which may reset them (TherapSID sends the filter mode after each
+   model change). Call inside `clone-run!`."
+  [socket-key]
+  (when-let [sent (get-in @state/*state [:clone-ui socket-key :tesid-sent])]
+    (let [r (clone-plan! :tesid socket-key 1 (te-plan/write-plan sent))]
+      (state/clone-ui-update! update-in [socket-key :sid-msgs 1] str
+                              (if (:ok r)
+                                "\nFilter mode and waveforms sent again."
+                                (str "\nSending filter mode and waveforms again failed: "
+                                     (plan-error r)))))))
+
+(defmethod handle :tesid-stage [{:keys [socket item] value :fx/event}]
+  (when-let [{:keys [labels]} (first (filter #(= item (:id %)) te-plan/items))]
+    (let [i (.indexOf ^java.util.List labels value)]
+      (when (<= 0 i)
+        (state/clone-ui-update! assoc-in [socket :tesid-staged item] i)))))
+
+(defmethod handle :tesid-apply [{:keys [section socket]}]
+  (when (and (= :tesid section) (clone-gate-open? section socket))
+    (let [values (s-tesid/shown-values (get-in @state/*state [:clone-ui socket]))]
+      (clone-run!
+       socket
+       (fn []
+         (let [r (clone-plan! :tesid socket 1 (te-plan/write-plan values))]
+           (if (:ok r)
+             (do (state/clone-ui-update! update socket
+                                         #(-> % (assoc :tesid-sent values) (dissoc :tesid-staged)))
+                 (state/clone-ui-assoc! socket :msg "TESID settings sent, not verified."))
+             (state/clone-ui-assoc! socket :msg (str "TESID write failed: " (plan-error r))))))))))

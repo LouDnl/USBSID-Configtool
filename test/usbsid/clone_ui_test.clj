@@ -192,6 +192,44 @@
     (is (nil? (ui :socket-one :type-staged 1)))
     (is (false? (ui :socket-one :busy)))))
 
+(defn- tesid-ready!
+  "TESID in socket one, 8580 staged, filter and waveforms sent before."
+  [sent]
+  (setup!)
+  (swap! state/*state #(-> %
+                           (assoc-in [:connection :chipone] :tesid)
+                           (assoc-in [:config :socket-one :chiptype] :tesid)))
+  (swap! state/*state assoc :clone-ui
+         {:socket-one (cond-> {:chip :tesid
+                               :caps {1 (assoc caps-ok :chip :tesid :chip-type 10
+                                               :flags #{:sid-ok :set-type})}
+                               :type-staged {1 {:type :mos8580 :variant 0}}}
+                        sent (assoc :tesid-sent sent))}))
+
+(deftest set-type-resends-tesid-settings
+  (let [ok-set (fn [& _] (future {:ok true :status 0 :type 2 :variant 0 :persisted false
+                                  :message "Applied"}))]
+    (testing "the last sent settings go out again"
+      (tesid-ready! {:filter 1 :alt-noise 1})
+      (let [plans (atom [])]
+        (with-redefs [driver/clone-set-sidtype! ok-set
+                      driver/read-config!       (fn [] (future nil))
+                      driver/run-clone-plan!    (fn [chip socket sid plan & _]
+                                                  (swap! plans conj [chip socket sid (:body plan)])
+                                                  (future {:ok true}))]
+          @(events/handle {:event/type :clone-set-type :section :tesid :socket :socket-one :sid 1}))
+        (is (= [[:tesid 1 1 [[:w 0x1C 0xE1 30] [:w 0x1F 0x54 30] [:w 0x1E 0x51 30] [:w 0x1D 0xC8 30]]]]
+               @plans))
+        (is (re-find #"sent again" (ui :socket-one :sid-msgs 1)))))
+    (testing "nothing sent before, nothing sent again"
+      (tesid-ready! nil)
+      (let [plans (atom 0)]
+        (with-redefs [driver/clone-set-sidtype! ok-set
+                      driver/read-config!       (fn [] (future nil))
+                      driver/run-clone-plan!    (fn [& _] (swap! plans inc) (future {:ok true}))]
+          @(events/handle {:event/type :clone-set-type :section :tesid :socket :socket-one :sid 1}))
+        (is (zero? @plans))))))
+
 (deftest set-type-rejects-a-reply-of-another-type
   (ready!)
   (with-redefs [driver/clone-set-sidtype! (fn [& _] (future {:ok true :status 0 :type 3 :variant 0}))

@@ -392,4 +392,11 @@
 (deftest tesid-section-shows-the-intro
   (let [d (s-tesid/tesid-section {:config tesid-cfg :connection tesid-conn :hover-popup nil
                                   :clone-ui {:socket-two {:chip :tesid :caps {1 tesid-caps}}}})]
-    (is (some #(= s-tesid/intro-text (:text %)) (nodes d)))))
+    (is (some #(= s-tesid/intro-text (:text %)) (nodes d)))
+    (is (contains? (set (keep :text (buttons d))) "APPLY LIVE"))
+    (is (= 5 (count (filter #(= :tesid-stage (get-in % [:on-value-changed :event/type])) (nodes d)))))))
+
+(deftest tesid-rows-show-staged-over-sent
+  (is (= {:filter 1 :alt-triangle 1 :alt-saw 0 :alt-pulse 0 :alt-noise 0}
+         (s-tesid/shown-values {:tesid-sent {:filter 1 :alt-triangle 0}
+                                :tesid-staged {:alt-triangle 1}}))))
