@@ -345,7 +345,15 @@
 (deftest clone-chips-match-config-model
   (let [keys (set (map :key cm/chip-types))]
     (is (every? keys bus/clone-chips))
-    (is (= #{:real :unknown :redipsid} (apply disj keys bus/clone-chips)))))
+    (is (= #{:real :unknown :redipsid :tesid} (apply disj keys bus/clone-chips)))
+    (is (every? keys bus/type-only-chips))))
+
+(deftest type-only-chips-need-the-flag
+  (let [m {:chiptype :tesid :need-confirmation false :mirrored false}]
+    (is (= :unsupported-chip (:reason (bus/can-run? m))))
+    (is (:ok (bus/can-run? (assoc m :type-only true))))
+    (is (= :socket-disabled (:reason (bus/can-run? (assoc m :type-only true :enabled false)))))
+    (is (= :redipsid (:reason (bus/can-run? {:chiptype :redipsid :type-only true}))))))
 
 (def clone-ok {:chiptype :fpgasid :need-confirmation false :mirrored false})
 

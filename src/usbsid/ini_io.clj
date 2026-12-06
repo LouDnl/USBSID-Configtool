@@ -43,7 +43,7 @@
 ;;; INI label tables (match cfg_usbsid.c)
 
 (def ^:private chiptype-labels
-  ["MOS" "Unknown" "SKPico" "ARMSID" "ARM2SID" "FPGASID" "RedipSID" "PDSID" "BackSID" "SIDEmu"])
+  ["MOS" "Unknown" "SKPico" "ARMSID" "ARM2SID" "FPGASID" "RedipSID" "PDSID" "BackSID" "SIDEmu" "TESID"])
 
 (def ^:private sidtype-labels
   ["Unknown" "N/A" "8580" "6581" "FMOpl"])

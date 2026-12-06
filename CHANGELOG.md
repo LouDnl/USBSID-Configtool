@@ -9,6 +9,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
 * Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
 * Add FPGASID live view: read and write the live settings per SID, show diagnostics and the stored slots read only
+* Add TESID chip type and a TESID view with SID type and chip sync, for chips without readback
 * Add USB RX ringbuffer setting
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Update bundled Java driver to 1.3.0

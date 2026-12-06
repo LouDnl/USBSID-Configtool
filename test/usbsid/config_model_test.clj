@@ -75,7 +75,8 @@
       3 :armsid
       4 :arm2sid
       5 :fpgasid
-      9 :sidemu))
+      9 :sidemu
+      10 :tesid))
   (testing "chip-type-by-key"
     (are [k id] (= id (:id (get model/chip-type-by-key k)))
       :real    0
