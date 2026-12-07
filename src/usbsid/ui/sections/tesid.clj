@@ -4,6 +4,7 @@
 ;;
 ;; tesid.clj (Configtool)
 ;; This file is part of USBSID-Configtool (https://github.com/LouDnl/USBSID-Configtool)
+;; File author: Thomas Jansson
 ;;
 ;; USBSID-Configtool
 ;; Copyright (C) 2024-2026  LouD
@@ -33,22 +34,61 @@
 ;; that of the covered work.
 
 (ns usbsid.ui.sections.tesid
-  "TESID section: the clone shell with SID type and sync only"
+  "TESID section: the clone shell with SID type, sync and the write only
+  settings"
   (:require
+   [usbsid.sid.tesid-plan :as plan]
    [usbsid.ui.sections.clone :as s-clone]
    [usbsid.ui.widgets :as w]))
 
 (def intro-text
-  (str "TESID has no setting besides the SID type, set 6581 or 8580 with the "
-       "SID type row above. TESID R2 cannot be read back: the board sends "
-       "the SID type at boot and on config apply, a change is not verified. "
-       "TESID R3 adds readback."))
+  (str "Set 6581 or 8580 with the SID type row above. TESID R2 cannot be read "
+       "back: the board sends the SID type at boot and on config apply, a "
+       "change is not verified."))
+
+(def settings-text
+  (str "The settings below are write only and lost at power off. APPLY LIVE "
+       "sends all of them, the rows show what this tool sent last, not what "
+       "the chip runs."))
+
+(defn shown-values
+  "Return the value map of the rows of `entry`: staged values over the last
+  sent ones over the power-up defaults."
+  [entry]
+  (merge plan/defaults (:tesid-sent entry) (:tesid-staged entry)))
+
+(defn- item-row
+  [{:keys [chip-key socket-key busy? sent shown]} {:keys [id label labels]}]
+  (let [v (get shown id)]
+    (w/c64-narrow-row
+     (str label (when (not= v (get sent id)) " *"))
+     (w/c64-combo (vec (map-indexed (fn [i l] {:key i :label l}) labels))
+                  v
+                  {:event/type :tesid-stage :section chip-key :socket socket-key :item id}
+                  :disabled busy?))))
 
 (defn settings-view
   "Return a settings node of the clone shell. `ctx` is the map of
   `clone-section`'s `:settings-view`."
-  [_ctx]
-  (w/c64-desc intro-text))
+  [{:keys [chip-key socket-key entry busy? hover-popup]}]
+  (let [sent    (merge plan/defaults (:tesid-sent entry))
+        row-ctx {:chip-key chip-key :socket-key socket-key :busy? busy?
+                 :sent sent :shown (shown-values entry)}]
+    {:fx/type     :v-box
+     :style-class "c64-vbox"
+     :spacing     8
+     :children
+     (into
+      [(w/c64-desc intro-text)
+       (w/c64-desc settings-text)
+       (w/c64-hover-button hover-popup [:clone chip-key :write]
+                           "Send filter mode and alternate waveforms to the chip, not verified."
+                           "APPLY LIVE"
+                           {:event/type :tesid-apply :section chip-key :socket socket-key}
+                           {:disabled (boolean busy?) :style-class "c64-button-primary"})
+       (w/c64-header "SETTINGS")]
+      (map #(item-row row-ctx %))
+      plan/items)}))
 
 (defn tesid-section
   "Return the TESID section."

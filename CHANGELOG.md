@@ -10,6 +10,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
 * Add FPGASID live view: read and write the live settings per SID, show diagnostics and the stored slots read only
 * Add TESID chip type and a TESID view with SID type and chip sync, for chips without readback
+* Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add USB RX ringbuffer setting
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Update bundled Java driver to 1.3.0

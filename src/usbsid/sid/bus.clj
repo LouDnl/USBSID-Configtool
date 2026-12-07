@@ -70,12 +70,12 @@
 
 (def clone-chips
   "List the chip keys raw bus sequences may talk to."
-  #{:skpico :armsid :arm2sid :fpgasid :pdsid :backsid :sidemu})
+  #{:skpico :armsid :arm2sid :fpgasid :pdsid :backsid :sidemu :tesid})
 
 (def type-only-chips
   "List the chip keys without a bus config whose SID type the firmware
-  clone commands still set."
-  #{:tesid})
+  clone commands still set. None at the moment."
+  #{})
 
 (def ^:private valid-bases #{0x00 0x20 0x40 0x60})
 
