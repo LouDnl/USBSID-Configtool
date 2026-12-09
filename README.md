@@ -49,6 +49,7 @@ See the [Configtool manual](https://github.com/LouDnl/USBSID-Pico/blob/master/do
 - Pre defined socket configurations
 - Manual socket configuration
 - Socket Chip/SID auto detect
+- One second test tone per SID with a choice of waveform
 - Clock configuration
 - LED configuration
 - PCB related feature configuration

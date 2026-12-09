@@ -69,7 +69,8 @@
    :midi-ui        (:midi-ui s)
    :net            (:net s)
    :net-ui         (:net-ui s)
-   :clone-ui       (:clone-ui s)})
+   :clone-ui       (:clone-ui s)
+   :tone-ui        (:tone-ui s)})
 
 (def renderer (atom nil))
 

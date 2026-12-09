@@ -175,6 +175,28 @@
     (not (:busy (:net-ui old)))))
 
 
+;;; Test tone UI state
+
+(defn tone-ui-update!
+  "Apply `f` with `args` to the :tone-ui map. Return a new map. That map
+   holds :sid (number), :wave (key), :busy and :msg."
+  [f & args]
+  (:tone-ui (swap! *state update :tone-ui (fn [m] (apply f (or m {}) args)))))
+
+(defn tone-ui-assoc!
+  "Assoc key/value pairs into the :tone-ui map. Return the new map."
+  [& kvs]
+  (apply tone-ui-update! assoc kvs))
+
+(defn tone-ui-try-busy!
+  "Set :busy when it is clear. Return true when this call set it."
+  []
+  (let [[old _] (swap-vals! *state update :tone-ui
+                            (fn [m] (let [m (or m {})]
+                                      (if (:busy m) m (assoc m :busy true)))))]
+    (not (:busy (:tone-ui old)))))
+
+
 ;;; Clone chip UI state
 
 (def clone-socket-keys

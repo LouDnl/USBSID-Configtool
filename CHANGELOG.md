@@ -12,6 +12,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add TESID chip type and a TESID view with SID type and chip sync, for chips without readback
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add USB RX ringbuffer setting
+* Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Update bundled Java driver to 1.3.0
 * Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets

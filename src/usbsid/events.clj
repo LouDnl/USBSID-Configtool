@@ -52,6 +52,7 @@
    [usbsid.sid.sidemu-plan :as se-plan]
    [usbsid.sid.skpico-plan :as sk-plan]
    [usbsid.sid.tesid-plan :as te-plan]
+   [usbsid.sid.tone :as tone]
    [usbsid.ui.dialogs :as dialogs]
    [usbsid.ui.sections.clone :as s-clone]
    [usbsid.ui.sections.midi :as s-midi]
@@ -178,6 +179,33 @@
 
 (defmethod handle :stop-tests [_]
   (driver/stop-tests!))
+
+;;; TEST TONE
+
+(defmethod handle :tone-sid [{:keys [fx/event]}]
+  (let [n (some (fn [o] (when (= event (:label o)) (:key o)))
+                (tone/sid-options (:config @state/*state)))]
+    (when n (state/tone-ui-assoc! :sid n))))
+
+(defmethod handle :tone-wave [{:keys [fx/event]}]
+  (when-let [k (some (fn [w] (when (= event (:label w)) (:key w))) tone/waveforms)]
+    (state/tone-ui-assoc! :wave k)))
+
+(defmethod handle :play-tone [_]
+  (let [s       (select-keys @state/*state [:config :tone-ui])
+        options (tone/sid-options (:config s))
+        sid     (tone/resolve-sid options (get-in s [:tone-ui :sid]))
+        wave    (get-in s [:tone-ui :wave] :pulse)]
+    (when (and sid (driver/connected?) (state/tone-ui-try-busy!))
+      (state/tone-ui-assoc! :msg "Playing...")
+      (future
+        (let [msg (try
+                    (let [r @(driver/play-tone! (:base sid) wave)]
+                      (if (map? r) (:message r) "Tone failed"))
+                    (catch Throwable t
+                      (str "Tone error: " (.getName (class t)))))]
+          (state/tone-ui-assoc! :busy false :msg msg))))
+    nil))
 
 (defmethod handle :restart-bus [_]
   (driver/restart-bus!))

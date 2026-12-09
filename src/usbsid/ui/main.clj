@@ -306,7 +306,7 @@
 (defn content-panel
   "Look at me, I can see you!"
   [{:keys [active-section config connected? connection hover-popup midi-ui
-          net net-ui clone-ui]}]
+          net net-ui clone-ui tone-ui]}]
   {:fx/type      :scroll-pane
    :style-class  "c64-scroll-pane"
    :fit-to-width true
@@ -333,7 +333,9 @@
                                        :net-ui      net-ui
                                        :net         net
                                        :hover-popup hover-popup})
-     :sid-tests (s-tests/sid-tests-section {:connected? connected?})
+     :sid-tests (s-tests/sid-tests-section {:connected? connected?
+                                                 :config     config
+                                                 :tone-ui    tone-ui})
      :debug     (s-debug/debug-section {:connected? connected?})
      :welcome   (s-welcome/about-section {:connection connection})
      :fpgasid   (s-fpgasid/fpgasid-section {:config      config
@@ -472,7 +474,7 @@
 (defn root-view
   "In your face!"
   [{:keys [connection config active-section log hover-popup
-           midi-ui net net-ui clone-ui]
+           midi-ui net net-ui clone-ui tone-ui]
     :as   _state}]
   (let [connected?    (= :connected (:status connection))
         need-confirm? (get config :need-confirmation false)]
@@ -523,7 +525,8 @@
                                    :midi-ui        midi-ui
                                    :net            net
                                    :net-ui         net-ui
-                                   :clone-ui       clone-ui})]}
+                                   :clone-ui       clone-ui
+                                   :tone-ui        tone-ui})]}
        :bottom
        {:fx/type  :v-box
         :spacing  0

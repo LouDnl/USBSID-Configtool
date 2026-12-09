@@ -42,6 +42,7 @@
    [usbsid.state :as state]
    [usbsid.net :as net]
    [usbsid.sid.bus :as bus]
+   [usbsid.sid.tone :as tone]
    [usbsid.config-model :as model])
   (:import
    [java.util.concurrent.locks ReentrantLock]
@@ -2017,3 +2018,27 @@
            (state/log! (str "Clone plan error: " (.getMessage t)))
            {:ok false :error (or (.getMessage t) (str t)) :stage :driver
             :reads [] :by-tag {}}))))))
+
+(defn play-tone!
+  "Play a tone of `waveform` for a second on the SID at bus base `base`, then
+  silence it. Return a future of a map `{:ok bool :message text}`, never throws.
+  The EXIT block of the plan silences the SID after any failure."
+  [base waveform]
+  (with-board "Play tone" {:ok false :message "No board connected"}
+    (fn []
+      (try
+        (let [clock  (:clock-rate (board-config @state/*state))
+              plan   (tone/tone-plan waveform clock)
+              _      (state/log! (format "Playing %s tone on SID at $%02X" (name waveform) base))
+              result (bus/try-run-plan! (clone-io) plan {:base base})
+              err    (:error result)]
+          (state/log! (if (:ok result) "Tone done" (str "Tone failed: " (or err "unknown error"))))
+          (if (:ok result)
+            {:ok true :message "Done"}
+            {:ok      false
+             :message (cond (keyword? err) (bus/reason->text err)
+                            (seq err)      err
+                            :else          "Tone failed")}))
+        (catch Throwable t
+          (logging/severe "Play tone error" t)
+          {:ok false :message (str "Tone error: " (.getName (class t)))})))))

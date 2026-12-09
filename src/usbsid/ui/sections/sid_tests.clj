@@ -36,14 +36,52 @@
 (ns usbsid.ui.sections.sid-tests
   "I can make it go beep!"
   (:require
+   [usbsid.sid.tone :as tone]
    [usbsid.ui.widgets :as w]))
 
 
 ;;; I'm rolling rolling rolling!
 
+(defn tone-panel
+  "TEST TONE controls from the board `config` and the :tone-ui map."
+  [{:keys [connected? config tone-ui]}]
+  (let [options (tone/sid-options config)
+        sid     (tone/resolve-sid options (:sid tone-ui))
+        wave    (get tone-ui :wave :pulse)
+        busy?   (boolean (:busy tone-ui))]
+    {:fx/type     :v-box
+     :style-class "c64-section"
+     :spacing     6
+     :children
+     [{:fx/type     :label
+       :text        "Play a 1 second tone on one SID, then silence it."
+       :style-class ["c64-label-dim" "c64-text-wrap"]}
+      {:fx/type     :h-box
+       :style-class "c64-hbox"
+       :spacing     6
+       :children
+       [(assoc (w/c64-combo options (:key sid) {:event/type :tone-sid}
+                            :disabled (or (not connected?) busy?))
+               :min-width 170)
+        (w/c64-combo tone/waveforms wave {:event/type :tone-wave}
+                     :disabled (or (not connected?) busy?))
+        {:fx/type     :button
+         :text        "PLAY 1s"
+         :on-action   {:event/type :play-tone}
+         :disable     (or (not connected?) busy? (nil? sid))
+         :style-class "c64-button"}]}
+      {:fx/type     :label
+       :text        (str "Warning: TEST SID n and TEST ALL run on the board without "
+                         "status feedback to this tool. Press STOP TESTS and wait for "
+                         "them to end before playing a tone, or both write to the SID.")
+       :style-class ["c64-warning-text" "c64-text-wrap"]}
+      {:fx/type     :label
+       :text        (or (:msg tone-ui) "")
+       :style-class ["c64-label-dim" "c64-text-wrap"]}]}))
+
 (defn sid-tests-section
   "Well, it is what is is now aint it?"
-  [{:keys [connected?]}]
+  [{:keys [connected? config tone-ui]}]
   {:fx/type     :v-box
    :style-class "c64-vbox"
    :spacing     10
@@ -148,4 +186,14 @@
 
         {:fx/type     :label
          :text        "Tests can run on the board for a long time. Use STOP TESTS to interrupt."
-         :style-class ["c64-label-dim" "c64-text-wrap"]}]}]}]})
+         :style-class ["c64-label-dim" "c64-text-wrap"]}]}]}
+
+    (w/c64-separator)
+    (w/c64-header "TEST TONE")
+
+    {:fx/type :h-box
+     :spacing 12
+     :children
+     [(tone-panel {:connected? connected?
+                   :config     config
+                   :tone-ui    tone-ui})]}]})
