@@ -84,7 +84,7 @@
 (def app-popup-text
   (str "The C64 MIDI app is set in RAM only.\n"
        "SAVE CFG keeps it in flash.\n"
-       "It applies on the next emulator start or RESTART."))
+       "It applies on the next START or RESTART."))
 
 
 ;;; Descriptions and popups
@@ -117,7 +117,8 @@
        "it. The choice is kept in RAM until SAVE CFG stores it in flash."))
 
 (def start-hover
-  "START APP:\nstart the selected C64 MIDI app on the board's emulator.")
+  (str "START APP:\nstart the selected C64 MIDI app on the board's emulator. "
+       "A running app is stopped first."))
 
 (def stop-hover
   "STOP APP:\nstop the running C64 MIDI app.")

@@ -1377,16 +1377,17 @@
 (def restart-c64-midiapp-cmd 0x6F)
 
 (defn- send-gated!
-  "Send command byte `cmd` with one zero argument when the connection supports
-   capability `cap`. Log the send, or its refusal. Return a future of true
-   when sent, false when refused."
-  [label cap cmd]
+  "Send command bytes `cmds` in order, each with one zero argument, when the
+   connection supports capability `cap`. Log the send, or its refusal. Return a
+   future of true when sent, false when refused."
+  [label cap & cmds]
   (with-board label
     (fn []
       (if (model/supports? (get @state/*state :connection) cap)
         (do
-          (.USBSID_sendconfigcommand @drv-atom (bit-and cmd 0xff)
-                                     (into-array Byte [(cfg-byte 0)]))
+          (doseq [cmd cmds]
+            (.USBSID_sendconfigcommand @drv-atom (bit-and cmd 0xff)
+                                       (into-array Byte [(cfg-byte 0)])))
           (state/log! (str label " sent"))
           true)
         (do
@@ -1412,9 +1413,12 @@
                (.get Config$Cfg/RESET_MIDI_STATE)))
 
 (defn c64-midiapp-start!
-  "Start the configured C64 MIDI app (START_C64_MIDIAPP)."
+  "Stop a running app, then start the configured C64 MIDI app
+   (STOP_C64_MIDIAPP, START_C64_MIDIAPP). Firmware ignores a lone START while
+   an app runs."
   []
-  (send-gated! "Start C64 MIDI app" :c64-app start-c64-midiapp-cmd))
+  (send-gated! "Start C64 MIDI app" :c64-app
+               stop-c64-midiapp-cmd start-c64-midiapp-cmd))
 
 (defn c64-midiapp-stop!
   "Stop the configured C64 MIDI app (STOP_C64_MIDIAPP)."
