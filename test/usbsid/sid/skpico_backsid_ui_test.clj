@@ -236,6 +236,18 @@
                                     (nodes d))))))
       (is (button d "APPLY LIVE")))))
 
+(deftest skpico-u64-sid2-mode-keeps-regular-type
+  (setup! :skpico)
+  (let [[run] (runner (sk-sim true :profile {8 2}))]
+    (with-redefs [driver/run-clone-plan! run]
+      (event! :skpico :clone-settings-read)))
+  (let [d     (view s-skpico/settings-view)
+        combo (first (filter #(= :sid2-mode (:item (:on-value-changed %))) (nodes d)))]
+    (is (= ["8580 DigiBoost" "None" "6581 pseudo stereo" "8580 pseudo stereo"
+            "8580 DigiBoost pseudo stereo"]
+           (:items combo)))
+    (is (= "8580 DigiBoost" (:value combo)))))
+
 (deftest skpico-out-of-range-value-gets-no-slider
   (setup! :skpico)
   (let [[run] (runner (sk-sim false :profile {12 40}))]

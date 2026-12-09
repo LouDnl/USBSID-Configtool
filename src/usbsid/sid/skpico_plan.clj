@@ -92,7 +92,7 @@
      (shown :sid2-type "SID 2 type" 8 (if u64? sid2-names-u64 sid2-names))]
     (when u64?
       [{:id :sid2-mode :label "SID 2 off / pseudo" :kind :enum :range [3 6]
-        :labels sid2-names-u64 :idx 8}])
+        :labels sid2-names-u64 :idx 8 :keep-current true}])
     [(number :sid2-digiboost "SID 2 digiboost" 9 15)
      (number :sid2-volume "SID 2 volume" (if u64? 10 11) 14)]
     (when u64?

@@ -49,10 +49,11 @@
 (defn- item-row
   "Return the row of one setting of SID `sid`: a label, combo or slider. A
   value the chip state does not explain gets no control, a `:repair` item gets
-  an empty combo. A combo offers labels inside the item range, an int
-  outside it is shown only."
+  an empty combo. A combo offers labels inside the item range, plus the
+  current value of a `:keep-current` item when it lies outside the range, an
+  int outside it is shown only."
   [table {:keys [chip-key socket-key sid busy? values staged]}
-   {:keys [id label kind labels ro repair] [lo hi] :range}]
+   {:keys [id label kind labels ro repair keep-current] [lo hi] :range}]
   (let [current (get values id)
         wish    (get staged id)
         changed (and (some? wish) (not= wish current))
@@ -70,7 +71,8 @@
       (w/c64-narrow-row
        title
        (w/c64-combo (vec (for [[i l] (map-indexed vector labels)
-                               :when (<= lo i hi)]
+                               :when (or (<= lo i hi)
+                                         (and keep-current (= i current)))]
                            {:key i :label l}))
                     shown ev :disabled busy?))
 
