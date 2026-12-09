@@ -66,6 +66,15 @@
   ["6581" "8580" "8580 DigiBoost" "None" "6581 pseudo stereo"
    "8580 pseudo stereo" "8580 DigiBoost pseudo stereo"])
 
+(def ^:private sid2-io-names
+  "Names of the SID 2 address select of the regular firmware, config byte 10."
+  ["CS" "A5" "A8" "A5|A8" "A8" "A8"])
+
+(def sid2-io-u64-text
+  "SID 2 io line of the Ultimate64 firmware: no config byte, config byte 10
+  holds the SID 2 volume there."
+  "A5 (fixed on Ultimate64)")
+
 (defn- text [id label]
   {:id id :label label :kind :text :ro true})
 
@@ -90,6 +99,9 @@
      (number :sid1-digiboost "SID 1 digiboost" 1 15)
      (number :sid1-volume "SID 1 volume" 3 14)
      (shown :sid2-type "SID 2 type" 8 (if u64? sid2-names-u64 sid2-names))]
+    (if u64?
+      [(text :sid2-io "SID 2 io line")]
+      [(shown :sid2-io "SID 2 io line" 10 sid2-io-names)])
     (when u64?
       [{:id :sid2-mode :label "SID 2 off / pseudo" :kind :enum :range [3 6]
         :labels sid2-names-u64 :idx 8 :keep-current true}])
@@ -133,8 +145,9 @@
 (defn values
   "Return the value map of register image `image`."
   [{:keys [cfg version u64] :as image}]
-  (into {:line       (if u64 "Ultimate64" "Regular")
-         :fw-version (version-text version)}
+  (into (cond-> {:line       (if u64 "Ultimate64" "Regular")
+                 :fw-version (version-text version)}
+          u64 (assoc :sid2-io sid2-io-u64-text))
         (keep (fn [{:keys [id idx kind]}]
                 (when-some [b (when idx (get cfg idx))]
                   [id (if (= :hex kind) (format "$%02X" b) b)])))

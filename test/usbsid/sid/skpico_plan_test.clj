@@ -68,10 +68,23 @@
     (is (= "SKpico0.30/UDAC64" (:fw-version (plan/values u64))))
     (is (= "Regular" (:line (plan/values reg))))
     (is (= "Ultimate64" (:line (plan/values u64))))
+    (is (= plan/sid2-io-u64-text (:sid2-io (plan/values u64))))
     (is (= 14 (:sid2-volume (plan/values reg))))
     (is (= 14 (:sid2-volume (plan/values u64))))
     (is (nil? (:fm-volume (plan/values reg))))
     (is (= "$0F" (:pot-filter (plan/values reg))))))
+
+(deftest sid2-io-line-is-shown-on-both-lines
+  (let [item (fn [t] (first (filter #(= :sid2-io (:id %)) t)))]
+    (testing "regular: config byte 10, read only"
+      (is (= 10 (:idx (item plan/regular-items))))
+      (is (:ro (item plan/regular-items)))
+      (is (= "A5" (nth (:labels (item plan/regular-items)) 1)))
+      (is (= 0 (:sid2-io (plan/values (image false)))))
+      (is (= 1 (:sid2-io (plan/values (assoc-in (image false) [:cfg 10] 1))))))
+    (testing "Ultimate64: no config byte, fixed text"
+      (is (nil? (:idx (item plan/u64-items))))
+      (is (= "A5 (fixed on Ultimate64)" (:sid2-io (plan/values (image true))))))))
 
 (deftest decode-errors
   (is (= "incomplete reply"
