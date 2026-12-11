@@ -28,6 +28,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Show the PDsid firmware version in hex and decimal
 * Refuse a network apply when the network config of the board is not read
 * Fix an error when a view redraws below an open hover popup
+* Set Linux window class to USBSID-Configtool, panels can pin a running app
 
 #### Version: 0.4.8
 * Relicense from EPL-2.0 to GPL-3.0-or-later with a GPLv3 section 7 exception for Clojure and other EPL libraries

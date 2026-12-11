@@ -8,3 +8,4 @@ Icon=nl.loudai.usbsid.configtool
 Terminal=false
 Categories=Utility;Electronics;
 Keywords=USBSID;SID;C64;Commodore;Pico;USB;
+StartupWMClass=USBSID-Configtool

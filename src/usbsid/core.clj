@@ -46,6 +46,7 @@
    [usbsid.ui.main :as ui]
    [usbsid.window-prefs :as win-prefs])
   (:import
+   [com.sun.glass.ui Application]
    [javafx.application Platform]
    [javafx.stage Window])
   (:gen-class))
@@ -87,6 +88,9 @@
   (logging/start-logger)
   (css/load-fonts!)
   (Platform/setImplicitExit false)
+  ; set window class before first window, docks match it with .desktop files
+  (Platform/runLater
+   #(.setName (Application/GetApplication) "USBSID-Configtool"))
   (reset! renderer (new-renderer))
   (fx/mount-renderer state/*state @renderer)
   (driver/refresh-boards!) ; list boards, select none
