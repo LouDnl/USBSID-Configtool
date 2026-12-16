@@ -22,9 +22,6 @@ variables:
   # Refresh: docker buildx imagetools inspect eclipse-temurin:25-jdk-noble
   ARM64_JAVA_IMAGE: "eclipse-temurin@sha256:9e079392e9cc3b7b126be4761cefaefd23236934f4954dbfa4a2e727d14dd505"
   # Same as the GitHub workflow
-  DRIVERVER: "1.3.0"
-  DRIVERJAR: "usbsid-usb-driver-library-java-1.3.2.jar"
-  DRIVERPOM: "usbsid-usb-driver-library-java-1.3.2.pom"
   # Clojure CLI installer, what setup-clojure runs on GitHub
   CLOJURE_INSTALLER_URL: "https://github.com/clojure/brew-install/releases/latest/download/linux-install.sh"
   # Instance with the Intel macOS runner (no Apple Silicon runner there)
@@ -112,10 +109,7 @@ default:
 # scripts/install-libusb4java.sh for why stock ones do not work on Windows.
 .install_driver_unix:
   script:
-    - DIR="$HOME/.m2/repository/usbsid/usbsid-usb-driver-library-java/${DRIVERVER}"
-    - mkdir -p "$DIR"
-    - cp "assets/driver/${DRIVERJAR}" "$DIR/"
-    - cp "assets/driver/${DRIVERPOM}" "$DIR/"
+    - ./scripts/install-driver.sh
     - ./scripts/install-libusb4java.sh
 
 # Ubuntu image with the JDK. Clojure CLI is installed with the official
@@ -425,10 +419,8 @@ package:windows:
       $env:PSModulePath = "$modules;$env:PSModulePath"
       Import-Module ClojureTools -ErrorAction Stop
     - |
-      $dir = "$HOME\.m2\repository\usbsid\usbsid-usb-driver-library-java\$env:DRIVERVER"
-      New-Item -ItemType Directory -Force $dir | Out-Null
-      Copy-Item "assets/driver/$env:DRIVERJAR" $dir -ErrorAction Stop
-      Copy-Item "assets/driver/$env:DRIVERPOM" $dir -ErrorAction Stop
+      & "C:\Program Files\Git\bin\bash.exe" scripts/install-driver.sh
+      if ($LASTEXITCODE -ne 0) { throw "install-driver.sh failed" }
       & "C:\Program Files\Git\bin\bash.exe" scripts/install-libusb4java.sh
       if ($LASTEXITCODE -ne 0) { throw "install-libusb4java.sh failed" }
   script:

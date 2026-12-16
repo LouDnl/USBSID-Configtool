@@ -16,6 +16,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
+* Always use the latest Java driver version from deps.edn and assets/driver
 * Gate clone chip support on firmware version
 * Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
 * Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change

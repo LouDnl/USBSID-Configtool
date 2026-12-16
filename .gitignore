@@ -70,6 +70,7 @@
 !resources/appimage/usbsid-configtool-icon-512.png
 !scripts/build-appimage.sh
 !scripts/install-libusb4java.sh
+!scripts/install-driver.sh
 
 # C64 Font => https://style64.org/c64-truetype
 !resources/C64_Pro-STYLE.ttf

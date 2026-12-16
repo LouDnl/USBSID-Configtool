@@ -36,6 +36,7 @@
 (ns build
   (:refer-clojure :exclude [test])
   (:require
+   [clojure.edn :as edn]
    [clojure.tools.build.api :as b]
    [clojure.string :as string])
   (:import
@@ -113,12 +114,18 @@
 
 (def ^:private driver-group    "usbsid")
 (def ^:private driver-artifact "usbsid-usb-driver-library-java")
-(def ^:private driver-version  "1.3.0")
+(defn- driver-version
+  "Return the driver version `deps.edn` asks for, the only place it is set."
+  []
+  (let [v (get-in (edn/read-string (slurp "deps.edn"))
+                  [:deps (symbol driver-group driver-artifact) :mvn/version])]
+    (or v (throw (ex-info (str "No " driver-group "/" driver-artifact " in deps.edn") {})))))
 
 (defn- ensure-driver!
   "Install USBSID driver JAR/POM into the local Maven repo from assets/driver/ if absent."
   []
-  (let [sep        File/separator
+  (let [driver-version (driver-version)
+        sep        File/separator
         m2-repo    (str (System/getProperty "user.home") sep ".m2" sep "repository")
         target-dir (File. (str m2-repo sep driver-group sep driver-artifact sep driver-version))
         jar-name   (str driver-artifact "-" driver-version ".jar")
@@ -128,8 +135,8 @@
       (let [src-jar (File. (str "assets" sep "driver" sep jar-name))
             src-pom (File. (str "assets" sep "driver" sep pom-name))]
         (when-not (.exists src-jar)
-          (println "Driver JAR not found in local Maven repo or assets/driver/")
-          (println {:looked-for (.getAbsolutePath src-jar)}))
+          (throw (ex-info "Driver JAR not found in local Maven repo or assets/driver/"
+                          {:looked-for (.getAbsolutePath src-jar)})))
         (println "\nDriver not in local Maven repo - installing from assets/driver/...")
         (.mkdirs target-dir)
         (b/copy-file {:src (.getPath src-jar) :target (.getPath (File. target-dir jar-name))})
