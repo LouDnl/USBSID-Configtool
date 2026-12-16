@@ -15,8 +15,6 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
-* Stop a running C64 MIDI app before START, so START switches to the selected app
-* Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
 * Gate clone chip support on firmware version
 * Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
