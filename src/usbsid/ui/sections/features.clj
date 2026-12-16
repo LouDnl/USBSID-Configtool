@@ -52,6 +52,8 @@
         confirm-disable  (not (model/fw-supports? fw-line :socket_change_detect))
         rxring-disable   (or (not (model/fw-supports? fw-line :rx-ring))
                              (not (model/rx-ring-version? (:fw-version connection))))
+        inband-disable   (or (not (model/fw-supports? fw-line :inband))
+                             (not (model/inband-version? (:fw-version connection))))
         fwverint         (model/parse-fw-version (:fw-version connection))]
     {:fx/type     :v-box
      :style-class "c64-vbox"
@@ -159,6 +161,20 @@
                        {:hover-popup hover-popup
                         :hover-text  "Buffers up to 8 incoming USB packets, prevents cracks on write-heavy tunes. Default on. Applies after save and reboot."
                         :popup-key   [:rx-ring :enabled]}))
+           (w/c64-row "In-band config mode"
+                      (common/toggles
+                       :onoff
+                       {:fx/type     :toggle-button
+                        :text        (if (:inband config) "ON " "OFF")
+                        :selected    (:inband config)
+                        :disable     inband-disable
+                        :on-action   {:event/type :config-changed
+                                      :path       [:inband]
+                                      :value      (not (:inband config))}
+                        :style-class "c64-toggle"}
+                       {:hover-popup hover-popup
+                        :hover-text  "Off by default, needed for C64 config PRG. While on, any SID tune or program can change board config. Needs firmware 0.9.1 or newer."
+                        :popup-key   [:inband :enabled]}))
            (w/c64-row "Mirrored"
                       (common/toggles
                        :onoff

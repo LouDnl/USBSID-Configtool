@@ -13,6 +13,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add USB RX ringbuffer setting
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
+* Add in-band config toggle
 * Stop a running C64 MIDI app before START, so START switches to the selected app
 * Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write

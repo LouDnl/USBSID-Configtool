@@ -50,6 +50,18 @@
     (is (false? (model/rx-ring-version? "")))
     (is (false? (model/rx-ring-version? "garbage")))))
 
+(deftest inband-version-gate
+  (testing "only 0.9.1 and newer pass"
+    (is (false? (model/inband-version? "0.9.0")))
+    (is (false? (model/inband-version? "0.9.0-20261108")))
+    (is (true?  (model/inband-version? "0.9.1")))
+    (is (true?  (model/inband-version? "0.9.1-DEV")))
+    (is (true?  (model/inband-version? "v0.10.0")))
+    (is (true?  (model/inband-version? "1.0.0")))
+    (is (false? (model/inband-version? nil)))
+    (is (false? (model/inband-version? "")))
+    (is (false? (model/inband-version? "garbage")))))
+
 (deftest clock-rate-lookup
   (testing "clock-rate-by-id maps id → key"
     (are [id k] (= k (:key (get model/clock-rate-by-id id)))
@@ -125,6 +137,10 @@
     (is (true? (:rx-ring model/initial-config)))
     (is (model/fw-supports? :v0_7 :rx-ring))
     (is (not (model/fw-supports? :legacy :rx-ring))))
+  (testing "initial-config inband defaults off and is a v0_7 capability"
+    (is (false? (:inband model/initial-config)))
+    (is (model/fw-supports? :v0_7 :inband))
+    (is (not (model/fw-supports? :legacy :inband))))
   (testing "initial-config clock-rate is valid key"
     (is (some? (get model/clock-rate-by-key (:clock-rate model/initial-config)))))
   (testing "initial-config socket chiptyp is valid"

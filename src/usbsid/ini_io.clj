@@ -122,6 +122,8 @@
       (str "mixed    = " (bool->s (:mixed cfg)))
       "; USB RX ringbuffer, applies after save and reboot. Possible options: False, True"
       (str "rx_ring  = " (bool->s (:rx-ring cfg)))
+      "; In-band config mode over SID registers, off by default. Possible options: False, True"
+      (str "inband   = " (bool->s (:inband cfg)))
       ""
       "[LED]"
       "; Possible options: False, True"
@@ -250,6 +252,7 @@
         (upd [:flipped]                s->bool "Features"  "flipped")
         (upd [:mixed]                  s->bool "Features"  "mixed")
         (upd [:rx-ring]                s->bool "Features"  "rx_ring")
+        (upd [:inband]                 s->bool "Features"  "inband")
         (upd [:led :enabled]           s->bool "LED"       "enabled")
         (upd [:led :idle-breathe]      s->bool "LED"       "idle_breathe")
         (upd [:rgbled :enabled]        s->bool "RGBLED"    "enabled")

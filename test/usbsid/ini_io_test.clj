@@ -198,6 +198,14 @@
     (is (false? (:rx-ring (ini-io/ini->config out model/initial-config))))
     (is (true?  (:rx-ring (ini-io/ini->config "[Features]\nrx_ring = True\n" cfg))))))
 
+(deftest inband-ini-roundtrip
+  (let [cfg (assoc model/initial-config :inband true)
+        out (ini-io/config->ini cfg "v1.0.0")]
+    (is (string/includes? out "inband   = True"))
+    (is (true?  (:inband (ini-io/ini->config out model/initial-config))))
+    (is (false? (:inband (ini-io/ini->config "[Features]\ninband = False\n" cfg))))
+    (is (true?  (:inband (ini-io/ini->config "[Features]\n" cfg))))))
+
 (deftest import-act-as-one-compat
   (testing "socketTwo/act_as_one maps to :mirrored"
     (let [ini "[socketTwo]\nact_as_one = True\n"

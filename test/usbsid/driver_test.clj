@@ -80,6 +80,7 @@
                  6 1    ; external_clock
                  57 1   ; stereo_en
                  58 1   ; lock_audio_sw
+                 48 1   ; inband
                  59 1   ; rx_ring
                  60 7])) ; mirrored|flipped|mixed all set
         cfg (driver/parse-config-bytes buf)]
@@ -88,6 +89,7 @@
     (is (true?  (:lock-clockrate cfg)))
     (is (true?  (:external-clock cfg)))
     (is (true?  (:rx-ring cfg)))
+    (is (true?  (:inband cfg)))
     (is (true?  (:stereo-en cfg)))
     (is (true?  (:lock-audio-sw cfg)))
     (is (true?  (:mirrored cfg)))
@@ -100,6 +102,7 @@
     (is (false? (:socket_change_detect cfg)))
     (is (false? (:lock-clockrate cfg)))
     (is (false? (:external-clock cfg)))
+    (is (false? (:inband cfg)))
     (is (false? (:stereo-en cfg)))
     (is (false? (:lock-audio-sw cfg)))
     (is (false? (:mirrored cfg)))
@@ -198,8 +201,8 @@
 ; config->commands tests
 
 (deftest commands-count
-  (testing "always emits 29 SET_CONFIG commands"
-    (is (= 29 (count (driver/config->commands model/initial-config))))))
+  (testing "always emits 30 SET_CONFIG commands"
+    (is (= 30 (count (driver/config->commands model/initial-config))))))
 
 (deftest commands-clock-pal
   (let [cfg   (assoc model/initial-config :clock-rate :pal :lock-clockrate false)
@@ -338,20 +341,38 @@
     (is (= [0xE 0 0] (nth cmds 24))))) ; mixed
 
 (deftest commands-rx-ring
-  (testing "rx-ring emits BOARD_RXRING (item 17) as last command"
+  (testing "rx-ring emits BOARD_RXRING (item 17) at index 27"
     (is (= [0x11 1 0] (nth (driver/config->commands model/initial-config) 27)))
     (is (= [0x11 0 0] (nth (driver/config->commands
                             (assoc model/initial-config :rx-ring false)) 27)))))
 
+(deftest commands-inband
+  (testing "inband emits BOARD_INBAND (item 20) as last command"
+    (is (= 29 (get driver/config-path->command-id [:inband])))
+    (is (= [0x14 0 0] (nth (driver/config->commands model/initial-config) 29)))
+    (is (= [0x14 1 0] (nth (driver/config->commands
+                            (assoc model/initial-config :inband true)) 29)))))
+
+(deftest filter-supported-commands-inband
+  (let [cmds  (driver/config->commands model/initial-config)
+        kept? (fn [fw] (boolean (some #(= 0x14 (first %))
+                                      (driver/filter-supported-commands fw cmds))))]
+    (testing "firmware older than 0.9.1 drops item 0x14"
+      (is (not (kept? "0.9.0")))
+      (is (not (kept? nil))))
+    (testing "firmware 0.9.1 and newer keeps item 0x14"
+      (is (kept? "0.9.1"))
+      (is (kept? "1.0.0")))))
+
 (deftest filter-supported-commands-rx-ring
   (let [cmds (driver/config->commands model/initial-config)]
-    (testing "command list count is 29"
-      (is (= 29 (count cmds))))
-    (testing "old firmware drops items 0x11 and 0x13"
+    (testing "command list count is 30"
+      (is (= 30 (count cmds))))
+    (testing "old firmware drops items 0x11, 0x13 and 0x14"
       (is (= 27 (count (driver/filter-supported-commands "0.8.1" cmds))))
       (is (not-any? #(= 0x11 (first %)) (driver/filter-supported-commands nil cmds))))
-    (testing "new firmware keeps item 0x11, two-arity drops item 0x13"
-      (is (= (vec (butlast cmds))
+    (testing "0.9.0 keeps item 0x11, drops items 0x13 and 0x14"
+      (is (= (vec (drop-last 2 cmds))
              (driver/filter-supported-commands "0.9.0-20261108" cmds))))))
 
 (deftest parse-rx-ring-bit

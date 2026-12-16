@@ -99,6 +99,12 @@
   [fwver]
   (fw-newer-than? fwver [0 8 1]))
 
+(defn inband-version?
+  "True for firmware version 0.9.1 or newer, which knows in-band config mode.
+   Unparseable input returns false."
+  [fwver]
+  (fw-at-least? fwver [0 9 1]))
+
 (def unreleased-fw-floor
   "Last released firmware version. Capabilities of newer firmware gate on
    a version strictly above this triple."
@@ -254,7 +260,8 @@
   {:legacy #{:clock :sockets :led :rgb :fmopl :stereo :audio-sw :mirrored}
    :v0_7   #{:clock :sockets :led :rgb :fmopl :stereo :audio-sw :mirrored
              :flipped :mixed :need-confirmation :socket_change_detect
-             :last-preset :preset_auto_detect :rx-ring :clock-link}})
+             :last-preset :preset_auto_detect :rx-ring :clock-link
+             :inband}})
 
 (defn fw-supports?
   "True if a given firmware line exposes the given capability keyword."
@@ -372,5 +379,6 @@
    :socket_change_detect true
    :preset_auto_detect   true
    :rx-ring              true
+   :inband               false
    :last-preset          :dual-both ; defaults to 2 dual-both
    :raw-config           nil}) ; save the raw config bytes just in case we need to verify things

@@ -99,6 +99,7 @@
      :external-clock       (pos? (bit-and (g 6) 0x1)) ; bit 0 = external_clock, set by firmware clock detection, read-only
      :clock-link           (pos? (bit-and (g 6) 0x2)) ; bit 1 = board_clock_link, set with LINK_CLOCK (0x84)
      :rx-ring              (pos? (g 59))             ; byte 59, USB RX ringbuffer, applies after save + reboot
+     :inband               (pos? (g 48))             ; byte 48, in-band config mode over SID registers
      :clock-rate           (:key (get model/clock-rate-by-id clk-id {:key :pal}))
      ; SocketOne
      :socket-one           {:enabled  (pos? (g 10))
@@ -242,7 +243,8 @@
    [:socket_change_detect]   25
    [:preset_auto_detect]     26
    [:rx-ring]                27
-   [:midi :emulator-app]     28})
+   [:midi :emulator-app]     28
+   [:inband]                 29})
 
 (defmulti config->commands*
   "Convert a config map to a seq of [section item value] triples for SET_CONFIG.
@@ -291,7 +293,8 @@
      [0x10 (if (:preset_auto_detect cfg) 1 0) 0] ; 26
      [0x11 (if (:rx-ring cfg) 1 0) 0] ; 27 (BOARD_RXRING item 17)
      ; BOARD_EMUAPP item 19, RAM only, applies at emulator start
-     [0x13 (max 0 (min 1 (or (get-in cfg [:midi :emulator-app]) 0))) 0]])) ; 28
+     [0x13 (max 0 (min 1 (or (get-in cfg [:midi :emulator-app]) 0))) 0] ; 28
+     [0x14 (if (:inband cfg) 1 0) 0]])) ; 29 (BOARD_INBAND item 20)
 
 (defn- legacy-socket-cmds
   "SET_CONFIG triples for one legacy-firmware socket.
@@ -344,17 +347,20 @@
 (defn filter-supported-commands
   "Drop SET_CONFIG triples the firmware does not know. Item 0x11 (BOARD_RXRING)
    needs firmware newer than 0.8.1. Item 0x13 (BOARD_EMUAPP) needs firmware
-   newer than the last release and its emulator feature bit. The two-arity
-   form has no features byte and drops item 0x13."
+   newer than the last release and its emulator feature bit. Item 0x14
+   (BOARD_INBAND) needs firmware 0.9.1 or newer. The two-arity form has no
+   features byte and drops item 0x13."
   ([fw-version cmds]
    (filter-supported-commands fw-version nil cmds))
   ([fw-version features cmds]
-   (let [rx-ok?  (model/rx-ring-version? fw-version)
-         app-ok? (model/supports? {:fw-version fw-version :features features}
-                                  :c64-app)]
+   (let [rx-ok?     (model/rx-ring-version? fw-version)
+         inband-ok? (model/inband-version? fw-version)
+         app-ok?    (model/supports? {:fw-version fw-version :features features}
+                                     :c64-app)]
      (vec (remove (fn [[a]]
                     (or (and (= a 0x11) (not rx-ok?))
-                        (and (= a 0x13) (not app-ok?))))
+                        (and (= a 0x13) (not app-ok?))
+                        (and (= a 0x14) (not inband-ok?))))
                   cmds)))))
 
 (defn- set-cfg
