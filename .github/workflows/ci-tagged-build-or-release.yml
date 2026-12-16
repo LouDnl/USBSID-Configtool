@@ -144,6 +144,12 @@ jobs:
         shell: bash
         run: ./scripts/install-libusb4java.sh
 
+      # d* tags only: date-stamp resources/.version (0.5.0 -> 0.5.0-YYYYMMDD) for all later steps
+      - name: Stamp version with tag date
+        if: startsWith(github.ref, 'refs/tags/d')
+        shell: bash
+        run: clojure -T:build stamp
+
       - name: Install Xvfb
         run: sudo apt-get -o Acquire::Retries=5 install -y xvfb
 
@@ -232,6 +238,12 @@ jobs:
       - name: Install patched libusb4java (Windows native lib fix)
         shell: bash
         run: ./scripts/install-libusb4java.sh
+
+      # d* tags only: date-stamp resources/.version (0.5.0 -> 0.5.0-YYYYMMDD) for all later steps
+      - name: Stamp version with tag date
+        if: startsWith(github.ref, 'refs/tags/d')
+        shell: bash
+        run: clojure -T:build stamp
 
       # Build uber LOCALLY on each platform runner so build.clj's host-jfx-alias
       # picks the matching mac classifier ($mac or $mac-aarch64) per host arch.

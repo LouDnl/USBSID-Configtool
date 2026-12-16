@@ -58,9 +58,12 @@ set -euo pipefail
 APP_NAME="USBSID-Configtool"
 APP_ID="nl.loudai.usbsid.configtool"
 APP_VERSION=$(cat resources/.version | tr -d '[:space:]')
+# Version without a -YYYYMMDD build stamp, matches the CHANGELOG.md headings
+BASE_VERSION="${APP_VERSION%%-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
 
 # Name tagged builds after their tag: v1.2.3 gives 1.2.3, d* tags stay as is.
-# Fall back to resources/.version on untagged builds.
+# Fall back to resources/.version on untagged (local) builds, date-stamped like
+# build.clj does (0.5.0-YYYYMMDD) unless the file already carries a stamp.
 case "${GITHUB_REF:-}" in
     refs/tags/*) TAG="${GITHUB_REF#refs/tags/}" ;;
     *)           TAG="${CI_COMMIT_TAG:-}" ;;
@@ -68,7 +71,8 @@ esac
 case "$TAG" in
     v[0-9]*) VERSION="${TAG#v}" ;;
     d[0-9]*) VERSION="$TAG" ;;
-    *)       VERSION="$APP_VERSION" ;;
+    *)       VERSION="$APP_VERSION"
+             [[ "$VERSION" =~ -[0-9]{8}$ ]] || VERSION="${VERSION}-$(date +%Y%m%d)" ;;
 esac
 ARCH=$(uname -m)   # x86_64 or aarch64
 
@@ -145,7 +149,7 @@ ln -s "usr/share/icons/hicolor/256x256/apps/${APP_ID}.png" "${APP_DIR}/${APP_ID}
 #  - headings without a version number are skipped
 
 RELEASES_FILE="${WORK_DIR}/releases.xml"
-awk -v max=10 -v current="$APP_VERSION" -v today="$(date -u +%F)" '
+awk -v max=10 -v current="$BASE_VERSION" -v today="$(date -u +%F)" '
 function esc(s) {
     gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); gsub(/`/, "", s)
     return s

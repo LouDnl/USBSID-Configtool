@@ -42,11 +42,74 @@
    [java.io File]))
 
 (def lib        'org.clojars.loud/usbsid-configtool)
-(def version    (string/trim-newline (slurp "resources/.version")))
 (def main       'usbsid.core)
 (def app-name   "USBSID-Configtool")
 (def class-dir  "target/classes")
-(def uber-file  (format "target/%s-%s.jar" (name lib) version))
+
+;;; version stamping
+;
+; resources/.version contains the version (e.g. 0.5.0). Local builds and CI
+; tagged builds (d* tags) get a date appended (0.5.0-20261216) so builds can be
+; told apart. Versioned releases (v* tags) and plain branch CI builds stay as is.
+;
+; - Local: build tasks stamp the file for the duration of the task and put
+;   the original content back afterwards (also on failure or Ctrl-C).
+; - CI (env CI set): tasks never touch the file. The workflow runs
+;   `clojure -T:build stamp` on d* tags only, which stamps the checkout for all
+;   later steps (the runner checkout is thrown away).
+
+(def ^:private version-file "resources/.version")
+(def ^:private stamp-re #"-\d{8}$")
+
+(defn- version
+  "Current content of resources/.version, whitespace trimmed."
+  []
+  (string/trim (slurp version-file)))
+
+(defn- base-version
+  "Version without the -YYYYMMDD build stamp."
+  [v]
+  (string/replace v stamp-re ""))
+
+(defn- stamp-date
+  "Date of a CI d<YYYYMMDD> tag, else today, as YYYYMMDD."
+  []
+  (or (some->> (System/getenv "GITHUB_REF_NAME") (re-matches #"d(\d{8})\b.*") second)
+      (.format (java.time.LocalDate/now)
+               (java.time.format.DateTimeFormatter/ofPattern "yyyyMMdd"))))
+
+(defn- uber-file []
+  (format "target/%s-%s.jar" (name lib) (version)))
+
+(defn stamp
+  "Stamp resources/.version with the build date (0.5.0 -> 0.5.0-20261216) and
+  leave it stamped. Used by CI on d* tags. Re-stamping replaces an old stamp."
+  [opts]
+  (let [orig    (slurp version-file)
+        stamped (str (base-version (string/trim orig)) "-" (stamp-date)
+                     (re-find #"\s*$" orig))]
+    (spit version-file stamped)
+    (println (str "Stamped " version-file ": " (string/trim stamped))))
+  opts)
+
+(defn- with-version-stamp
+  "Run f with resources/.version stamped, restore the original content after.
+  In CI (env CI set) f runs as is, see `stamp`."
+  [f]
+  (if (System/getenv "CI")
+    (f)
+    (let [orig (slurp version-file)
+          hook (Thread. ^Runnable #(spit version-file orig))]
+      (.addShutdownHook (Runtime/getRuntime) hook)
+      (try
+        (spit version-file (str (base-version (string/trim orig)) "-" (stamp-date)
+                                (re-find #"\s*$" orig)))
+        (println (str "Version stamped for this build: " (version)))
+        (f)
+        (finally
+          (spit version-file orig)
+          (.removeShutdownHook (Runtime/getRuntime) hook)
+          (println (str "Restored " version-file ": " (string/trim orig))))))))
 
 (def ^:private driver-group    "usbsid")
 (def ^:private driver-artifact "usbsid-usb-driver-library-java")
@@ -131,10 +194,7 @@
 
 ;;; uberjar
 
-(defn uber
-  "Build a self-contained fat JAR including all deps + JavaFX platform JARs.
-   On macOS hosts, picks exactly one mac classifier ($mac or $mac-aarch64) via
-   `host-jfx-alias` to avoid the libprism_*.dylib collision."
+(defn- uber*
   [opts]
   (ensure-driver!)
   (b/delete {:path "target"})
@@ -150,7 +210,7 @@
     (println "\nBuilding uberjar...")
     (let [skip (fn [_] nil)]  ; skip duplicate - return nil = no write
       (b/uber {:class-dir class-dir
-               :uber-file uber-file
+               :uber-file (uber-file)
                :basis     basis
                :main      main
                :conflict-handlers
@@ -159,16 +219,25 @@
                 "^META-INF/maven/.*"     skip
                 "^META-INF/services/.*"  :append
                 "^META-INF/.*"           skip}}))
-    (println (str "\nBuilt: " uber-file " ("
-                  (int (/ (.length (File. uber-file)) 1024 1024))
+    (println (str "\nBuilt: " (uber-file) " ("
+                  (int (/ (.length (File. ^String (uber-file))) 1024 1024))
                   " MB)")))
+  opts)
+
+(defn uber
+  "Build a self-contained fat JAR including all deps + JavaFX platform JARs.
+   On macOS hosts, picks exactly one mac classifier ($mac or $mac-aarch64) via
+   `host-jfx-alias` to avoid the libprism_*.dylib collision.
+   Local builds stamp the version with the date, see `with-version-stamp`."
+  [opts]
+  (with-version-stamp #(uber* opts))
   opts)
 
 
 ;;; launcher scripts
 
 (defn- write-launchers []
-  (let [jar   (str (name lib) "-" version ".jar")
+  (let [jar   (str (name lib) "-" (version) ".jar")
         sh    (str "#!/bin/sh\n"
                    "DIR=\"$(cd \"$(dirname \"$0\")\" && pwd)\"\n"
                    "exec java " jfx-jvm-args " -jar \"$DIR/" jar "\" \"$@\"\n")
@@ -236,7 +305,7 @@
     (when-not (zero? exit)
       (throw (ex-info "codesign failed" {:exit exit :app app-path})))))
 
-(defn package
+(defn- package*
   "Create a platform-native package using jpackage.
   On Linux: app-image (self-contained directory).
   On Windows: msi installer (requires WiX toolset), per-user install scope.
@@ -244,15 +313,16 @@
   resigned .app is what lands in the dmg).
   NOTE: cross-compilation not supported - run on each target platform."
   [opts]
-  (when-not (.exists (File. uber-file))
-    (uber opts))
+  (when-not (.exists (File. ^String (uber-file)))
+    (uber* opts))
   (let [pkg-type  (or (:type opts) (detect-pkg-type))
-        jar-name  (str (name lib) "-" version ".jar")
+        jar-name  (str (name lib) "-" (version) ".jar")
         input-dir "target/jpackage-input"
         dest      "target/package"
         ; macOS jpackage requires integers only, first component > 0.
         ; On macOS only: bump leading 0 to 1 (0.1.0 → 1.1.0) in package metadata.
-        ver       (let [v     (string/replace version "-SNAPSHOT" "")
+        ; The -YYYYMMDD build stamp is not a valid package version, drop it.
+        ver       (let [v     (string/replace (base-version (version)) "-SNAPSHOT" "")
                         macos (string/includes? (string/lower-case (System/getProperty "os.name")) "mac")
                         parts (string/split v #"\." 3)]
                     (if (and macos (= "0" (first parts)))
@@ -263,7 +333,7 @@
     (b/delete {:path dest})
     (.mkdirs (File. input-dir))
     (.mkdirs (File. dest))
-    (b/copy-file {:src uber-file :target (str input-dir "/" jar-name)})
+    (b/copy-file {:src (uber-file) :target (str input-dir "/" jar-name)})
     (let [os           (string/lower-case (System/getProperty "os.name"))
           win?         (string/includes? os "windows")
           mac?         (string/includes? os "mac")
@@ -334,17 +404,30 @@
   (test opts)
   opts)
 
-(defn ci
-  "Run full CI pipeline: tests + uberjar + launcher scripts."
+(defn- ci*
   [opts]
   (test opts)
-  (uber opts)
+  (uber* opts)
   (write-launchers)
   opts)
 
-(defn release
-  "Full release build: CI pipeline + platform package."
+(defn package
+  "Create a platform-native package using jpackage, see `package*`.
+  Local builds stamp the version with the date, see `with-version-stamp`."
   [opts]
-  (ci opts)
-  (package opts)
+  (with-version-stamp #(package* opts))
+  opts)
+
+(defn ci
+  "Run full CI pipeline: tests + uberjar + launcher scripts.
+  Local builds stamp the version with the date, see `with-version-stamp`."
+  [opts]
+  (with-version-stamp #(ci* opts))
+  opts)
+
+(defn release
+  "Full release build: CI pipeline + platform package.
+  Local builds stamp the version with the date, see `with-version-stamp`."
+  [opts]
+  (with-version-stamp #(do (ci* opts) (package* opts)))
   opts)
