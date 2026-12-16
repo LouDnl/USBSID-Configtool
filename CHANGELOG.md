@@ -13,23 +13,25 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add USB RX ringbuffer setting
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
+* Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
 * Stop a running C64 MIDI app before START, so START switches to the selected app
 * Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
-* Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
-* Update bundled Java driver to 1.3.0
-* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
-* Gate clone chip support on firmware version
-* Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
-* Refuse board actions when no board is connected instead of raising an error
-* Require a board choice with several boards attached, no board is preselected or remembered
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
-* Wrap long and changing texts in the GUI
+* Gate clone chip support on firmware version
+* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
 * Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
-* Show the PDsid firmware version in hex and decimal
+* Refuse board actions when no board is connected instead of raising an error
 * Refuse a network apply when the network config of the board is not read
-* Fix an error when a view redraws below an open hover popup
+* Require a board choice with several boards attached, no board is preselected or remembered
+* Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
 * Set Linux window class to USBSID-Configtool, panels can pin a running app
+* Show the PDsid firmware version in hex and decimal
+* Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
+* Stop a running C64 MIDI app before START, so START switches to the selected app
+* Update bundled Java driver to 1.3.0
+* Wrap long and changing texts in the GUI
+* Fix an error when a view redraws below an open hover popup
 
 #### Version: 0.4.8
 * Relicense from EPL-2.0 to GPL-3.0-or-later with a GPLv3 section 7 exception for Clojure and other EPL libraries
