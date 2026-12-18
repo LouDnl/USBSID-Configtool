@@ -30,7 +30,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Show the PDsid firmware version in hex and decimal
 * Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
 * Stop a running C64 MIDI app before START, so START switches to the selected app
-* Update bundled Java driver to 1.3.0
+* Update bundled Java driver to 1.3.3
 * Wrap long and changing texts in the GUI
 * Fix an error when a view redraws below an open hover popup
 
