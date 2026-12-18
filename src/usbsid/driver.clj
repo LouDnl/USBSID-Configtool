@@ -98,6 +98,9 @@
      :lock-clockrate       (pos? (g 5))
      :external-clock       (pos? (bit-and (g 6) 0x1)) ; bit 0 = external_clock, set by firmware clock detection, read-only
      :clock-link           (pos? (bit-and (g 6) 0x2)) ; bit 1 = board_clock_link, set with LINK_CLOCK (0x84)
+     :midi-uart            {:supported (pos? (g 50))                 ; byte 50, 0 = unsupported (RP2040 or old firmware)
+                            :enabled   (pos? (bit-and (g 50) 0x80))  ; bit 7 = MIDI UART in enabled
+                            :gpio      (bit-and (g 50) 0x7f)}        ; bits 0-6 = GPIO, set with SET_MIDI_UART (0x63)
      :rx-ring              (pos? (g 59))             ; byte 59, USB RX ringbuffer, applies after save + reboot
      :inband               (pos? (g 48))             ; byte 48, in-band config mode over SID registers
      :clock-rate           (:key (get model/clock-rate-by-id clk-id {:key :pal}))
@@ -1373,6 +1376,29 @@
         (jv-sendconfig-arg link-clock-cmd new)
         (when (not= new old)
           (state/log! "Clock link changed, board saves and reboots (USB will disconnect)")
+          (Thread/sleep 100)
+          (reconnect-after-reboot!))))))
+
+;; SET_MIDI_UART has no constant in the Java driver enum of older jars, use its raw command byte
+(def midi-uart-cmd 0x63)
+
+(defn set-midi-uart!
+  "Enable or disable MIDI UART in on `gpio` (SET_MIDI_UART 0x63, arg 1 = 0/1,
+   arg 2 = GPIO). The firmware only saves and reboots when its value changes;
+   disconnect on a changed value and wait for the board to return."
+  [enabled gpio]
+  (with-board "MIDI UART in"
+    (fn []
+      (let [new-en  (boolean enabled)
+            old     (get-in @state/*state [:config :midi-uart])
+            changed (or (not= new-en (boolean (:enabled old)))
+                        (and new-en (not= gpio (:gpio old))))]
+        (state/log! (str "Setting MIDI UART in " (if new-en "ON" "OFF") " on GPIO " gpio))
+        (.USBSID_sendconfigcommand ^USBSID @drv-atom (int midi-uart-cmd)
+                                   (into-array Byte [(cfg-byte (if new-en 1 0))
+                                                     (cfg-byte gpio)]))
+        (when changed
+          (state/log! "MIDI UART in changed, board saves and reboots (USB will disconnect)")
           (Thread/sleep 100)
           (reconnect-after-reboot!))))))
 

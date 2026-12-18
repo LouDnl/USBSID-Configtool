@@ -81,6 +81,34 @@
                 (not= old-app new-app)
                 (not opted-out?))))
 
+(defn uart-reason
+  "Why the MIDI UART in controls are blocked, nil when usable. Return one of
+   :disconnected, :unsupported, :clock-link."
+  [connection config]
+  (cond
+    (not= :connected (:status connection))                 :disconnected
+    (not (get-in config [:midi-uart :supported]))          :unsupported
+    (and (not (get-in config [:midi-uart :enabled]))
+         (model/midi-uart-blocked? config))                :clock-link
+    :else                                                  nil))
+
+(defn uart-reason-text
+  "Text for a UART reason keyword, nil for nil."
+  [reason]
+  (case reason
+    :disconnected "Connect a board to use MIDI UART in."
+    :unsupported  "This board or firmware has no MIDI UART in (RP2350A only)."
+    :clock-link   "Clock link uses GPIO 17: turn off clock link or pick another GPIO."
+    nil))
+
+(defn uart-pin
+  "GPIO shown for MIDI UART in: stored pin when valid for the PCB, else the
+   first valid pin."
+  [config pcbver]
+  (let [valid (model/midi-uart-gpios pcbver)
+        pin   (get-in config [:midi-uart :gpio])]
+    (if (some #{pin} valid) pin (first valid))))
+
 (def app-popup-text
   (str "The C64 MIDI app is set in RAM only.\n"
        "SAVE CFG keeps it in flash.\n"
@@ -127,6 +155,13 @@
   (str "RESTART APP:\nstop and start the C64 MIDI app again. Use it after "
        "changing the app, which otherwise applies on the next start."))
 
+(def uart-desc
+  (str "Receive MIDI over a 5 pin DIN input wired to a GPIO. Changing this "
+       "saves the configuration and reboots the board."))
+
+(def uart-hover
+  "MIDI UART IN:\nturn the hardware MIDI input on or off. Changing it saves the configuration and reboots the board.")
+
 (def tab-hovers
   {:state "STATE:\nload, save or reset the MIDI state and control the C64 MIDI app."
    :ccmap "CC MAP:\nview and change which MIDI controller (CC) number drives which SID parameter."
@@ -145,6 +180,11 @@
         reason   (midi-reason connection config)
         off?     (some? reason)
         app-ok?  (model/supports? connection :c64-app)
+        uart-ok? (and (= :connected (:status connection))
+                      (get-in config [:midi-uart :supported]))
+        uart-reason (uart-reason connection config)
+        uart-off?   (some? uart-reason)
+        uart-pin    (uart-pin config (:pcb-version connection))
         hb       (fn [k text label ev opts]
                    (w/c64-hover-button hover-popup [:midi k] text label ev opts))]
     {:fx/type     :v-box
@@ -168,6 +208,27 @@
        (into (patches/patches-children {:midi-ui     midi-ui
                                         :config      config
                                         :hover-popup hover-popup}))
+       (and uart-ok? (not sysex?))
+       (into
+        [(w/c64-separator)
+         (w/c64-header "MIDI UART IN")
+         (w/c64-desc uart-desc)
+         (w/c64-form-row "Enabled"
+                         {:fx/type     :check-box
+                          :selected    (boolean (get-in config [:midi-uart :enabled]))
+                          :disable     uart-off?
+                          :on-action   {:event/type :set-midi-uart
+                                        :enabled    (not (get-in config [:midi-uart :enabled]))
+                                        :gpio       uart-pin}})
+         (w/c64-form-row "GPIO"
+                         (w/c64-combo (mapv (fn [n] {:key n :label (str n)})
+                                            (model/midi-uart-gpios (:pcb-version connection)))
+                                      uart-pin
+                                      {:event/type :set-midi-uart-pin}
+                                      :disabled uart-off?))])
+       (and uart-ok? uart-reason (not sysex?))
+       (conj (w/c64-label (uart-reason-text uart-reason)
+                          {:style-class ["c64-warning-text" "c64-text-wrap"]}))
        (not sysex?)
        (into
         [(w/c64-separator)

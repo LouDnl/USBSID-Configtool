@@ -55,6 +55,32 @@
     (Long/parseLong (join "" (split pcbver #"\.")))
     999))
 
+;;; MIDI UART in
+
+(defn midi-uart-gpios
+  "Valid MIDI UART in GPIOs for a PCB version string. Below v1.3 allow
+   14 15 17 26 27 28, v1.3 allow 14 17 26 27 28, v1.4 and newer allow 17.
+   An unknown version allows 17 only."
+  [pcbver]
+  (let [v (parse-pcb-version pcbver)]
+    (cond
+      (< v 13) [14 15 17 26 27 28]
+      (= v 13) [14 17 26 27 28]
+      :else    [17])))
+
+(defn midi-uart-blocked?
+  "True when clock link is on and MIDI UART in is set to GPIO 17, which the
+   clock link uses. Enabling MIDI UART in is refused by the firmware then."
+  [config]
+  (boolean (and (:clock-link config)
+                (= 17 (get-in config [:midi-uart :gpio])))))
+
+(defn clock-link-blocked?
+  "True when MIDI UART in is enabled on GPIO 17, which clock link needs."
+  [config]
+  (boolean (and (get-in config [:midi-uart :enabled])
+                (= 17 (get-in config [:midi-uart :gpio])))))
+
 ;;; Firmware version and capabilities
 
 (defn parse-fw-triple
@@ -261,7 +287,7 @@
    :v0_7   #{:clock :sockets :led :rgb :fmopl :stereo :audio-sw :mirrored
              :flipped :mixed :need-confirmation :socket_change_detect
              :last-preset :preset_auto_detect :rx-ring :clock-link
-             :inband}})
+             :inband :midi-uart}})
 
 (defn fw-supports?
   "True if a given firmware line exposes the given capability keyword."
@@ -369,6 +395,7 @@
    :fmopl                {:sidno 0 :enabled false}
    :external-clock       false
    :clock-link           false
+   :midi-uart            {:supported false :enabled false :gpio 17}
    :lock-clockrate       false
    :stereo-en            false
    :lock-audio-sw        false

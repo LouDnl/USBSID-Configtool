@@ -603,3 +603,22 @@
                                  driver/stop-c64-midiapp-cmd
                                  driver/restart-c64-midiapp-cmd])))
       (finally (reset! usbsid.state/*state orig)))))
+
+(deftest parse-midi-uart-byte
+  (testing "byte 50: 0 = unsupported, bit 7 = enabled, bits 0-6 = GPIO"
+    (doseq [[b sup en gpio] [[0x00 false false 0]
+                             [0x11 true  false 17]
+                             [0x91 true  true  17]
+                             [0x8e true  true  14]]]
+      (let [buf (byte-array 64)]
+        (aset-byte buf 50 (unchecked-byte b))
+        (let [u (:midi-uart (driver/parse-config-bytes buf))]
+          (is (= sup  (:supported u)))
+          (is (= en   (:enabled u)))
+          (is (= gpio (:gpio u))))))))
+
+(deftest midi-uart-command-bytes
+  (is (= 0x63 driver/midi-uart-cmd))
+  (testing "RESET_MIDI_STATE stays 0x62, never the MIDI UART byte"
+    (is (= 0x62 (bit-and (.get usbsid.Config$Cfg/RESET_MIDI_STATE) 0xff)))))
+

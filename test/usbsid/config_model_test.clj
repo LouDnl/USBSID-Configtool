@@ -227,3 +227,19 @@
       (is (false? (model/supports? (c "0.8.0" nil) :net))))
     (testing "unknown key is unsupported"
       (is (false? (model/supports? (c "1.0.0" all-bits) :bogus))))))
+
+(deftest midi-uart-gpios-per-pcb
+  (is (= [14 15 17 26 27 28] (model/midi-uart-gpios "1.0")))
+  (is (= [14 15 17 26 27 28] (model/midi-uart-gpios "1.2")))
+  (is (= [14 17 26 27 28]    (model/midi-uart-gpios "1.3")))
+  (is (= [17]                (model/midi-uart-gpios "1.4")))
+  (is (= [17]                (model/midi-uart-gpios "1.5")))
+  (is (= [17]                (model/midi-uart-gpios nil))))
+
+(deftest midi-uart-clock-link-clash
+  (is (true?  (model/midi-uart-blocked? {:clock-link true :midi-uart {:gpio 17}})))
+  (is (false? (model/midi-uart-blocked? {:clock-link true :midi-uart {:gpio 14}})))
+  (is (false? (model/midi-uart-blocked? {:clock-link false :midi-uart {:gpio 17}})))
+  (is (true?  (model/clock-link-blocked? {:midi-uart {:enabled true :gpio 17}})))
+  (is (false? (model/clock-link-blocked? {:midi-uart {:enabled true :gpio 14}})))
+  (is (false? (model/clock-link-blocked? {:midi-uart {:enabled false :gpio 17}}))))

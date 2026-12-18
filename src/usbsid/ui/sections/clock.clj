@@ -65,7 +65,8 @@
          :style-class "c64-section"
          :spacing     6
          :children
-         [(w/c64-narrow-row "Clock Rate"
+         (cond->
+          [(w/c64-narrow-row "Clock Rate"
                             (w/c64-combo
                              model/clock-rates
                              (:clock-rate config)
@@ -107,10 +108,14 @@
                               :text        (if (:clock-link config) "ON " "OFF")
                               :selected    (boolean (:clock-link config))
                               :disable     (or (not (model/fw-supports? (:fw-line connection) :clock-link))
-                                               (not= (:status connection) :connected))
+                                               (not= (:status connection) :connected)
+                                               (model/clock-link-blocked? config))
                               :on-action   {:event/type :set-clock-link
                                             :value      (not (:clock-link config))}
                               :style-class "c64-toggle"}
                              {:hover-popup hover-popup
                               :hover-text  "Link the board clock to an external clock input. Changing this saves the configuration and reboots the board"
-                              :popup-key   [:clock-link]}))]}]}]}))
+                              :popup-key   [:clock-link]}))]
+           (model/clock-link-blocked? config)
+           (conj (w/c64-label "Clock link needs GPIO 17: turn off MIDI UART in on GPIO 17 first."
+                              {:style-class ["c64-warning-text" "c64-text-wrap"]})))}]}]}))

@@ -15,6 +15,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
+* Add MIDI UART in control on the MIDI screen
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
 * Always use the latest Java driver version from deps.edn and assets/driver
 * Gate clone chip support on firmware version

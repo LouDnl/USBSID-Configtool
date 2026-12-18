@@ -107,6 +107,25 @@
     (driver/set-clock-link! value)
     (state/log! "Clock link needs a connected board")))
 
+(defmethod handle :set-midi-uart [{:keys [enabled gpio]}]
+  (let [cur (get-in @state/*state [:config :midi-uart])]
+    (cond
+      (not (driver/connected?))
+      (state/log! "MIDI UART in needs a connected board")
+
+      ;; Pin pick while disabled: remember it, send it on enable
+      (and (not enabled) (not (:enabled cur)))
+      (swap! state/*state assoc-in [:config :midi-uart :gpio] gpio)
+
+      :else
+      (driver/set-midi-uart! enabled gpio))))
+
+(defmethod handle :set-midi-uart-pin [{:keys [fx/event]}]
+  (when-let [gpio (some-> event parse-long)]
+    (handle {:event/type :set-midi-uart
+             :enabled    (boolean (get-in @state/*state [:config :midi-uart :enabled]))
+             :gpio       gpio})))
+
 (defmethod handle :connect [{:keys [key]}]
   (when key (handle {:event/type :popup-hide :key key}))
   (driver/connect!))

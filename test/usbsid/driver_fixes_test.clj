@@ -123,6 +123,7 @@
    ["Reset SIDs"           driver/reset-sids!                    false]
    ["Reset SID registers"  driver/reset-sid-registers!           false]
    ["Clock link"           #(driver/set-clock-link! true)        false]
+   ["MIDI UART in"         #(driver/set-midi-uart! true 17)      false]
    ["Load MIDI state"      driver/midi-load-state!               false]
    ["Save MIDI state"      driver/midi-save-state!               false]
    ["Reset MIDI state"     driver/midi-reset-state!              false]
