@@ -37,6 +37,7 @@
   "MIDI section, state commands and the C64 MIDI app"
   (:require
    [usbsid.config-model :as model]
+   [usbsid.ui.sections.common :as common]
    [usbsid.ui.sections.midi-ccmap :as ccmap]
    [usbsid.ui.sections.midi-patches :as patches]
    [usbsid.ui.widgets :as w]))
@@ -214,12 +215,18 @@
          (w/c64-header "MIDI UART IN")
          (w/c64-desc uart-desc)
          (w/c64-form-row "Enabled"
-                         {:fx/type     :check-box
-                          :selected    (boolean (get-in config [:midi-uart :enabled]))
-                          :disable     uart-off?
-                          :on-action   {:event/type :set-midi-uart
-                                        :enabled    (not (get-in config [:midi-uart :enabled]))
-                                        :gpio       uart-pin}})
+                         (common/toggles
+                          :onoff
+                          {:fx/type     :toggle-button
+                           :text        (if (get-in config [:midi-uart :enabled]) "ON " "OFF")
+                           :selected    (get-in config [:midi-uart :enabled])
+                           :on-action   {:event/type :set-midi-uart
+                                         :enabled    (not (get-in config [:midi-uart :enabled]))
+                                         :gpio       uart-pin}
+                           :style-class "c64-toggle"}
+                          {:hover-popup hover-popup
+                           :hover-text  "Disable or enable Midi UART in"
+                           :popup-key   [:midi-uart :enabled]}))
          (w/c64-form-row "GPIO"
                          (w/c64-combo (mapv (fn [n] {:key n :label (str n)})
                                             (model/midi-uart-gpios (:pcb-version connection)))
