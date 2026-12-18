@@ -36,6 +36,7 @@
 (ns usbsid.driver
   "Will drive you to the chiptune garden!"
   (:require
+   [clojure.java.io :as io]
    [clojure.string :as string]
    [usbsid.boards :as boards]
    [usbsid.logging :as logging]
@@ -557,6 +558,32 @@
 ;;; Board selection
 
 ;; Every Java call of this section sits in a jv-* fn, tests redefine those.
+
+;; Driver version lookup, the jar has no manifest version
+
+(defn jv-resource-version
+  "Content of the `.driver-version` classpath resource written by the build, or nil."
+  []
+  (some-> (io/resource ".driver-version") slurp string/trim not-empty))
+
+(defn jv-jar-name
+  "File name of the jar that holds the driver classes, or nil."
+  []
+  (some-> (.getCodeSource (.getProtectionDomain USBSIDDevice))
+          .getLocation
+          io/as-file
+          .getName))
+
+(defn driver-version
+  "Return the Java driver version string. Order: build resource, jar file
+   name, \"unknown\". Never throws."
+  []
+  (or (try (jv-resource-version) (catch Throwable _ nil))
+      (try (some->> (jv-jar-name)
+                    (re-find #"usbsid-usb-driver-library-java-(.+)\.jar")
+                    second)
+           (catch Throwable _ nil))
+      "unknown"))
 
 (defn- jv-windows? [] (USBSIDDevice/isWinblows))
 

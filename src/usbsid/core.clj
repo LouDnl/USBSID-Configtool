@@ -93,6 +93,7 @@
    #(.setName (Application/GetApplication) "USBSID-Configtool"))
   (reset! renderer (new-renderer))
   (fx/mount-renderer state/*state @renderer)
+  (state/log! (str "Java driver version: " (driver/driver-version)))
   (driver/refresh-boards!) ; list boards, select none
   (driver/reset-link-monitor!)
   (monitor/start! #'driver/link-tick! driver/tick-ms)

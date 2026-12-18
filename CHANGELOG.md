@@ -19,6 +19,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
 * Always use the latest Java driver version from deps.edn and assets/driver
 * Gate clone chip support on firmware version
+* Log the Java driver version at start
 * Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
 * Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
 * Refuse board actions when no board is connected instead of raising an error

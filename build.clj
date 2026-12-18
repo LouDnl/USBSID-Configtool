@@ -208,6 +208,8 @@
   (let [basis (b/create-basis {:aliases (with-jfx-aliases [])})]
     (println "\nCopying sources and resources...")
     (b/copy-dir {:src-dirs ["src" "resources"] :target-dir class-dir})
+    ; the driver jar has no version metadata, the app reads this at start
+    (spit (str class-dir "/.driver-version") (driver-version))
     (println (str "\nCompiling " main "..."))
     (b/compile-clj {:basis      basis
                     :src-dirs   ["src"]

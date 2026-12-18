@@ -622,3 +622,21 @@
   (testing "RESET_MIDI_STATE stays 0x62, never the MIDI UART byte"
     (is (= 0x62 (bit-and (.get usbsid.Config$Cfg/RESET_MIDI_STATE) 0xff)))))
 
+
+(deftest driver-version-lookup
+  (testing "build resource wins"
+    (with-redefs [driver/jv-resource-version (constantly "1.3.3")
+                  driver/jv-jar-name (constantly "usbsid-usb-driver-library-java-9.9.9.jar")]
+      (is (= "1.3.3" (driver/driver-version)))))
+  (testing "jar file name is the fallback"
+    (with-redefs [driver/jv-resource-version (constantly nil)
+                  driver/jv-jar-name (constantly "usbsid-usb-driver-library-java-1.3.3.jar")]
+      (is (= "1.3.3" (driver/driver-version)))))
+  (testing "no match gives unknown"
+    (with-redefs [driver/jv-resource-version (constantly nil)
+                  driver/jv-jar-name (constantly "classes")]
+      (is (= "unknown" (driver/driver-version)))))
+  (testing "throwing lookups give unknown"
+    (with-redefs [driver/jv-resource-version #(throw (RuntimeException. "x"))
+                  driver/jv-jar-name #(throw (RuntimeException. "y"))]
+      (is (= "unknown" (driver/driver-version))))))
