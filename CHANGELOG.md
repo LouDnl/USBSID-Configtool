@@ -21,6 +21,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Gate clone chip support on firmware version
 * Log the Java driver version at start
 * Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
+* Publish a tagged build with failed platforms too, with the downloads that were built
 * Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
 * Refuse board actions when no board is connected instead of raising an error
 * Refuse a network apply when the network config of the board is not read
