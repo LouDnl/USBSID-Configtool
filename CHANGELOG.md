@@ -4,35 +4,35 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 #### Version: Unreleased
 * Add a board selector when several USBSID-Pico boards are attached
 * Add clone chip settings views with a SID type selector and chip sync per socket, needs firmware with clone commands
-* Add PDsid and BackSID views with read only settings
-* Add ARMSID and ARM2SID filter settings, show the ARM2SID emulation mode and address map read only
-* Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
-* Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
 * Add FPGASID live view: read and write the live settings per SID, show diagnostics and the stored slots read only
+* Add SIDEmu and SIDKick-pico settings, SIDKick-pico for regular and Ultimate64 firmware
 * Add TESID chip type and a TESID view with SID type and chip sync, for chips without readback
-* Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
-* Add USB RX ringbuffer setting
+* Add ARMSID and ARM2SID filter settings, show the ARM2SID emulation mode and address map read only
+* Add PDsid and BackSID views with read only settings
+* Add MIDI UART in control on the MIDI screen
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
-* Add MIDI UART in control on the MIDI screen
-* Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
-* Always use the latest Java driver version from deps.edn and assets/driver
-* Gate clone chip support on firmware version
-* Log the Java driver version at start
-* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
-* Publish a tagged build with failed platforms too, with the downloads that were built
-* Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
-* Refuse board actions when no board is connected instead of raising an error
-* Refuse a network apply when the network config of the board is not read
+* Add USB RX ringbuffer setting
+* Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
+* Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
 * Require a board choice with several boards attached, no board is preselected or remembered
+* Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
 * Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
-* Set Linux window class to USBSID-Configtool, panels can pin a running app
-* Show the PDsid firmware version in hex and decimal
-* Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
+* Refuse a network apply when the network config of the board is not read
+* Refuse board actions when no board is connected instead of raising an error
 * Stop a running C64 MIDI app before START, so START switches to the selected app
+* Gate clone chip support on firmware version
+* Match the FPGASID raw read to the firmware reply: full 8-byte unique id, stored slots at their firmware offsets
+* Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
+* Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
+* Show the PDsid firmware version in hex and decimal
 * Update bundled Java driver to 1.3.3
+* Always use the latest Java driver version from deps.edn and assets/driver
+* Log the Java driver version at start
 * Wrap long and changing texts in the GUI
+* Set Linux window class to USBSID-Configtool, panels can pin a running app
+* Publish a tagged build with failed platforms too, with the downloads that were built
 * Fix an error when a view redraws below an open hover popup
 
 #### Version: 0.4.8
