@@ -33,6 +33,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Wrap long and changing texts in the GUI
 * Set Linux window class to USBSID-Configtool, panels can pin a running app
 * Publish a tagged build with failed platforms too, with the downloads that were built
+* Build the macOS arm64 package on Gitea too, on an Intel Mac
 * Fix an error when a view redraws below an open hover popup
 
 #### Version: 0.4.8

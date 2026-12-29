@@ -1,6 +1,7 @@
 # Gitea Actions copy of .github/workflows/ci-tagged-build-or-release.yml (git.loudai.nl). Gitea runs
 # .gitea/workflows/ and ignores .github/workflows/ when this directory exists.
-# Differences: no macos-14 (no Apple Silicon runner), repositories under
+# Differences: macOS arm64 is cross packaged on macos-15-intel (no Apple Silicon
+# runner), repositories under
 # LouDnl/ on GitHub live under usbsid/ here, releases go through Gitea's API.
 
 name: CI / Build / Release
@@ -180,6 +181,8 @@ jobs:
             platform: linux-appimage-aarch64
           - os: windows-latest
             platform: windows          # jpackage .msi installer
+          - os: macos-15-intel         # Apple Silicon arm64, cross packaged
+            platform: macos-arm        # jpackage .dmg
           - os: macos-15-intel         # Intel x86_64
             platform: macos-intel      # jpackage .dmg
 
@@ -188,6 +191,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: ${{ startsWith(matrix.platform, 'linux-appimage') && '0' || '1' }}
+
+      # Runtime and launcher of the arm64 package. The setup step after this one
+      # puts the Intel JDK first in PATH
+      - uses: actions/setup-java@v4
+        id: jdk-arm64
+        if: matrix.platform == 'macos-arm'
+        with:
+          distribution: temurin
+          java-version: '25'
+          architecture: aarch64
 
       - uses: actions/setup-java@v4
         with:
@@ -274,6 +287,8 @@ jobs:
       # mac dylibs → JavaFX prism libs missing from .app → "no suitable pipeline".
       - name: Build uber locally (per-platform JavaFX classifier)
         shell: bash
+        env:
+          MAC_ARM64_JDK: ${{ steps.jdk-arm64.outputs.path }}
         run: clojure -T:build uber
 
       # AppImage: update information on v* tags only (d* prereleases would
@@ -282,6 +297,7 @@ jobs:
       - name: Build platform package
         shell: bash
         env:
+          MAC_ARM64_JDK: ${{ steps.jdk-arm64.outputs.path }}
           APPIMAGE_SIGN_KEY: ${{ secrets.APPIMAGE_SIGN_KEY }}
           APPIMAGE_SIGN_PASSPHRASE: ${{ secrets.APPIMAGE_SIGN_PASSPHRASE }}
           APPIMAGE_SIGN_PRIVATE_KEY: ${{ secrets.APPIMAGE_SIGN_PRIVATE_KEY }}
