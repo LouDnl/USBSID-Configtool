@@ -165,13 +165,20 @@
 ; macOS uberjar would otherwise pack BOTH $mac and $mac-aarch64 dylibs at
 ; identical JAR-root paths → uber merge drops one → arch mismatch at runtime.
 
+(defn- mac-arm64-jdk
+  "Returns `MAC_ARM64_JDK`, home of an arm64 JDK to package for Apple Silicon
+  on an Intel Mac, or nil when unset or empty."
+  []
+  (not-empty (System/getenv "MAC_ARM64_JDK")))
+
 (defn- host-jfx-alias
-  "Returns deps.edn alias keyword for the host's mac classifier, or nil on non-mac."
+  "Returns deps.edn alias keyword for the target's mac classifier, or nil on non-mac.
+  Target is the host, or arm64 with `MAC_ARM64_JDK` set."
   []
   (let [os   (string/lower-case (System/getProperty "os.name"))
         arch (string/lower-case (System/getProperty "os.arch"))]
     (when (string/includes? os "mac")
-      (if (or (= arch "aarch64") (= arch "arm64"))
+      (if (or (mac-arm64-jdk) (= arch "aarch64") (= arch "arm64"))
         :jfx-mac-arm
         :jfx-mac-x64))))
 
@@ -314,13 +321,36 @@
     (when-not (zero? exit)
       (throw (ex-info "codesign failed" {:exit exit :app app-path})))))
 
+(defn- run-cmd!
+  "Invoke a command with the given arg vector. Throws on non-zero exit."
+  [args]
+  (let [{:keys [exit]} (b/process {:command-args args})]
+    (when-not (zero? exit)
+      (throw (ex-info (str (first args) " failed") {:exit exit :args args})))))
+
+(defn- swap-mac-launcher!
+  "Replace the launcher of `app-path` with the one inside arm64 JDK `jdk`.
+  jpackage copies the launcher of its own JDK, whatever the runtime image is."
+  [app-path jdk]
+  (let [dir      "target/jpackage-launcher"
+        launcher (str dir "/jdk.jpackage/jdk/jpackage/internal/resources/jpackageapplauncher")
+        exe      (str app-path "/Contents/MacOS/" app-name)]
+    (run-cmd! ["jimage" "extract" "--include" "regex:.*/jpackageapplauncher"
+               "--dir" dir (str jdk "/lib/modules")])
+    (b/copy-file {:src launcher :target exe})
+    (.setExecutable (File. ^String exe) true false)
+    (run-cmd! ["lipo" exe "-verify_arch" "arm64"])
+    (run-cmd! ["lipo" (str app-path "/Contents/runtime/Contents/Home/lib/server/libjvm.dylib")
+               "-verify_arch" "arm64"])))
+
 (defn- package*
   "Create a platform-native package using jpackage.
   On Linux: app-image (self-contained directory).
   On Windows: msi installer (requires WiX toolset), per-user install scope.
   On macOS: app-image → ad-hoc deep codesign → dmg (two-step so a
   resigned .app is what lands in the dmg).
-  NOTE: cross-compilation not supported - run on each target platform."
+  NOTE: cross-compilation not supported - run on each target platform.
+  Exception: `MAC_ARM64_JDK` packages for Apple Silicon on an Intel Mac."
   [opts]
   (when-not (.exists (File. ^String (uber-file)))
     (uber* opts))
@@ -371,6 +401,8 @@
                          linux? (into ["--add-modules" (string/join "," linux-runtime-modules)])
                          (and mac? (.exists (File. ^String entitlements)))
                          (into ["--mac-entitlements" entitlements])
+                         (and mac? (mac-arm64-jdk))
+                         (into ["--runtime-image" (mac-arm64-jdk)])
                          win? (into ["--win-menu"
                                      "--win-menu-group"    "USBSID-Pico"
                                      "--win-shortcut"
@@ -384,6 +416,8 @@
           (.mkdirs (File. app-dir))
           (println (str "\nBuilding macOS app-image -> " app-dir "/..."))
           (jpackage! (into ["jpackage" "--type" "app-image" "--dest" app-dir] common-args))
+          (when-let [jdk (mac-arm64-jdk)]
+            (swap-mac-launcher! app-path jdk))
           (when (and (.exists (File. ^String entitlements))
                      (.exists (File. ^String app-path)))
             (codesign-app! app-path entitlements))
