@@ -27,7 +27,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Show the SID 2 io line on the SKPico view: read from the chip on regular firmware, fixed A5 on Ultimate64 firmware
 * Align the clone chip SID type selectors with the socket selector, show the board SID type below the row label
 * Show the PDsid firmware version in hex and decimal
-* Update bundled Java driver to 1.3.3
+* Update bundled Java driver to 1.3.4
 * Always use the latest Java driver version from deps.edn and assets/driver
 * Log the Java driver version at start
 * Wrap long and changing texts in the GUI
