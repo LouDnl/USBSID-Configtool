@@ -1387,6 +1387,28 @@
       (.USBSID_resetallregisters @drv-atom)
       (state/log! "SID registers reset."))))
 
+(defn toggle-audio!
+  "Toggle the audio switch between stereo and mono (TOGGLE_AUDIO 0x88), PCB
+   v1.3+ only. The board switches at once without a save and ignores it while
+   the audio switch is locked. Read the config back and update only
+   `:stereo-en`: firmware before 0.9.0 leaves that setting unchanged."
+  []
+  (with-board "Toggle audio switch"
+    (fn []
+      (if (get-in @state/*state [:config :lock-audio-sw])
+        (state/log! "Audio switch is locked, not toggled")
+        (let [fw-line (current-fw-line)
+              old     (boolean (get-in @state/*state [:config :stereo-en]))]
+          (jv-sendconfig (bit-and (.get Config$Cfg/TOGGLE_AUDIO) 0xff))
+          (let [result (read-with-retry #(do-read-config fw-line) valid-config-response? 3 50)]
+            (if (valid-config-response? result)
+              (let [new (boolean (:stereo-en (parse-config-bytes fw-line result)))]
+                (if (= new old)
+                  (state/log! "Audio switch toggled, Stereo Mode setting unchanged")
+                  (do (state/set-config-value! [:stereo-en] new)
+                      (state/log! (str "Audio switch toggled to " (if new "stereo" "mono"))))))
+              (state/log! "Audio switch toggled, no valid config reply to read its state"))))))))
+
 ;; LINK_CLOCK has no constant in the Java driver enum, use its raw command byte
 (def link-clock-cmd 0x84)
 

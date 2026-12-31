@@ -241,6 +241,9 @@
 (defmethod handle :reset-sid-registers [_]
   (driver/reset-sid-registers!))
 
+(defmethod handle :toggle-audio [_]
+  (driver/toggle-audio!))
+
 (defmethod handle :reset-mcu [_]
   (driver/reset-mcu!))
 

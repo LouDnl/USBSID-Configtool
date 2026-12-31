@@ -40,7 +40,8 @@
    [clojure.test :refer [deftest is testing]]
    [usbsid.driver :as driver]
    [usbsid.net :as net]
-   [usbsid.state :as state]))
+   [usbsid.state :as state]
+   [usbsid.ui.sections.features :as features]))
 
 (defn- ub [^bytes b] (mapv #(bit-and (long %) 0xff) b))
 
@@ -122,6 +123,7 @@
    ["Sync PIOs"            driver/sync-pios!                     false]
    ["Reset SIDs"           driver/reset-sids!                    false]
    ["Reset SID registers"  driver/reset-sid-registers!           false]
+   ["Toggle audio switch"  driver/toggle-audio!                  false]
    ["Clock link"           #(driver/set-clock-link! true)        false]
    ["MIDI UART in"         #(driver/set-midi-uart! true 17)      false]
    ["Load MIDI state"      driver/midi-load-state!               false]
@@ -212,3 +214,63 @@
       (is (= :gate (:stage r)))
       (is (= "No board connected" (:message r)))
       (is (refused-cleanly? "Clone plan" calls log) (pr-str [calls log])))))
+
+;;; Audio switch toggle
+
+(defn- toggle-audio-run
+  "Run `toggle-audio!` on a connected board with `config`, the board reports
+  `reply` as its stereo setting, nil for no reply. Return sent commands,
+  config, dirty flag and log."
+  [config reply]
+  (let [sent (atom [])
+        orig @state/*state]
+    (try
+      (swap! state/*state assoc :log [] :config config :dirty false
+             :connection {:status :connected :fw-line :v0_7 :fw-version "0.9.1"})
+      (with-redefs [driver/connected?             (fn [] true)
+                    driver/jv-sendconfig          (fn [cmd] (swap! sent conj cmd))
+                    driver/do-read-config         (fn [_] reply)
+                    driver/valid-config-response? some?
+                    driver/parse-config-bytes     (fn [_ r] {:stereo-en (:stereo r)
+                                                             :clock-rate :ntsc})]
+        (deref (driver/toggle-audio!) 5000 ::timeout)
+        (let [s @state/*state]
+          {:sent @sent :config (:config s) :dirty (:dirty s) :log (mapv str (:log s))}))
+      (finally (reset! state/*state orig)))))
+
+(deftest toggle-audio-follows-board
+  (let [cfg {:stereo-en false :lock-audio-sw false :clock-rate :pal}]
+    (testing "sends TOGGLE_AUDIO, takes only the stereo setting from the board"
+      (let [r (toggle-audio-run cfg {:stereo true})]
+        (is (= [0x88] (:sent r)))
+        (is (= (assoc cfg :stereo-en true) (:config r)))
+        (is (true? (:dirty r)))))
+    (testing "unchanged setting of older firmware"
+      (let [r (toggle-audio-run cfg {:stereo false})]
+        (is (= [0x88] (:sent r)))
+        (is (= cfg (:config r)))
+        (is (false? (:dirty r)))))
+    (testing "no reply keeps the config"
+      (is (= cfg (:config (toggle-audio-run cfg nil)))))))
+
+(deftest toggle-audio-refused-when-locked
+  (let [cfg {:stereo-en true :lock-audio-sw true}
+        r   (toggle-audio-run cfg {:stereo false})]
+    (is (empty? (:sent r)))
+    (is (= cfg (:config r)))
+    (is (some #(string/includes? % "locked") (:log r)))))
+
+(defn- toggle-audio-button [config]
+  (->> (features/features-section
+        {:config      config
+         :connection  {:status :connected :fw-line :v0_7 :fw-version "0.9.1" :pcb-version "1.5"}
+         :hover-popup nil})
+       (tree-seq coll? seq)
+       (filter #(and (map? %) (= {:event/type :toggle-audio} (:on-action %))))
+       first))
+
+(deftest toggle-audio-button-follows-lock
+  (is (false? (:disable (toggle-audio-button {:lock-audio-sw false}))))
+  (is (true? (:disable (toggle-audio-button {:lock-audio-sw true}))))
+  (require 'usbsid.events)
+  (is (contains? (methods @(resolve 'usbsid.events/handle)) :toggle-audio)))

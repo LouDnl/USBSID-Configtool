@@ -13,6 +13,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
 * Add in-band config toggle
+* Add a button on the features screen that toggles the audio switch, disabled while the audio switch is locked
 * Add USB RX ringbuffer setting
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket

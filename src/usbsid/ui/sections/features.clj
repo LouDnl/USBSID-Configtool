@@ -246,6 +246,12 @@
                       {:hover-popup hover-popup
                        :hover-text  "Set the digital audio switch to Stereo or Mono"
                        :popup-key   [:stereo :enabled]}))
+          (w/c64-row "Audio Switch"
+                     (w/c64-hover-button
+                      hover-popup [:stereo :toggle]
+                      "Toggle the audio switch between Stereo and Mono at once, without saving.\nNot available while the audio switch is locked"
+                      "TOGGLE" {:event/type :toggle-audio}
+                      {:disabled (boolean (:lock-audio-sw config))}))
           (w/c64-row "Lock Audio Switch"
                      (common/toggles
                       :onoff
