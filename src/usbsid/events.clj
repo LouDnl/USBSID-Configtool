@@ -241,6 +241,9 @@
 (defmethod handle :reset-sid-registers [_]
   (driver/reset-sid-registers!))
 
+(defmethod handle :hotflip-sockets [_]
+  (driver/hotflip-sockets!))
+
 (defmethod handle :toggle-audio [_]
   (driver/toggle-audio!))
 

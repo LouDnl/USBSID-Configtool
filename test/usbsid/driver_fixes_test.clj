@@ -124,6 +124,7 @@
    ["Reset SIDs"           driver/reset-sids!                    false]
    ["Reset SID registers"  driver/reset-sid-registers!           false]
    ["Toggle audio switch"  driver/toggle-audio!                  false]
+   ["Hotflip sockets"      driver/hotflip-sockets!               false]
    ["Clock link"           #(driver/set-clock-link! true)        false]
    ["MIDI UART in"         #(driver/set-midi-uart! true 17)      false]
    ["Load MIDI state"      driver/midi-load-state!               false]
@@ -215,13 +216,13 @@
       (is (= "No board connected" (:message r)))
       (is (refused-cleanly? "Clone plan" calls log) (pr-str [calls log])))))
 
-;;; Audio switch toggle
+;;; Audio switch toggle and hotflip
 
-(defn- toggle-audio-run
-  "Run `toggle-audio!` on a connected board with `config`, the board reports
-  `reply` as its stereo setting, nil for no reply. Return sent commands,
-  config, dirty flag and log."
-  [config reply]
+(defn- read-back-run
+  "Run driver call `f` on a connected board with `config`, the board replies
+  with config map `reply`, nil for no reply. Return sent commands, config,
+  dirty flag and log."
+  [f config reply]
   (let [sent (atom [])
         orig @state/*state]
     (try
@@ -231,22 +232,24 @@
                     driver/jv-sendconfig          (fn [cmd] (swap! sent conj cmd))
                     driver/do-read-config         (fn [_] reply)
                     driver/valid-config-response? some?
-                    driver/parse-config-bytes     (fn [_ r] {:stereo-en (:stereo r)
-                                                             :clock-rate :ntsc})]
-        (deref (driver/toggle-audio!) 5000 ::timeout)
+                    driver/parse-config-bytes     (fn [_ r] r)]
+        (deref (f) 5000 ::timeout)
         (let [s @state/*state]
           {:sent @sent :config (:config s) :dirty (:dirty s) :log (mapv str (:log s))}))
       (finally (reset! state/*state orig)))))
 
+(defn- toggle-audio-run [config reply]
+  (read-back-run driver/toggle-audio! config reply))
+
 (deftest toggle-audio-follows-board
   (let [cfg {:stereo-en false :lock-audio-sw false :clock-rate :pal}]
     (testing "sends TOGGLE_AUDIO, takes only the stereo setting from the board"
-      (let [r (toggle-audio-run cfg {:stereo true})]
+      (let [r (toggle-audio-run cfg {:stereo-en true :clock-rate :ntsc})]
         (is (= [0x88] (:sent r)))
         (is (= (assoc cfg :stereo-en true) (:config r)))
         (is (true? (:dirty r)))))
     (testing "unchanged setting of older firmware"
-      (let [r (toggle-audio-run cfg {:stereo false})]
+      (let [r (toggle-audio-run cfg {:stereo-en false :clock-rate :ntsc})]
         (is (= [0x88] (:sent r)))
         (is (= cfg (:config r)))
         (is (false? (:dirty r)))))
@@ -255,22 +258,56 @@
 
 (deftest toggle-audio-refused-when-locked
   (let [cfg {:stereo-en true :lock-audio-sw true}
-        r   (toggle-audio-run cfg {:stereo false})]
+        r   (toggle-audio-run cfg {:stereo-en false :clock-rate :ntsc})]
     (is (empty? (:sent r)))
     (is (= cfg (:config r)))
     (is (some #(string/includes? % "locked") (:log r)))))
 
-(defn- toggle-audio-button [config]
+(defn- feature-button
+  "Return the features screen button of `event-type`."
+  [event-type config]
   (->> (features/features-section
         {:config      config
          :connection  {:status :connected :fw-line :v0_7 :fw-version "0.9.1" :pcb-version "1.5"}
          :hover-popup nil})
        (tree-seq coll? seq)
-       (filter #(and (map? %) (= {:event/type :toggle-audio} (:on-action %))))
+       (filter #(and (map? %) (= {:event/type event-type} (:on-action %))))
        first))
 
 (deftest toggle-audio-button-follows-lock
-  (is (false? (:disable (toggle-audio-button {:lock-audio-sw false}))))
-  (is (true? (:disable (toggle-audio-button {:lock-audio-sw true}))))
+  (is (false? (:disable (feature-button :toggle-audio {:lock-audio-sw false}))))
+  (is (true? (:disable (feature-button :toggle-audio {:lock-audio-sw true}))))
   (require 'usbsid.events)
   (is (contains? (methods @(resolve 'usbsid.events/handle)) :toggle-audio)))
+
+(def ^:private dual-config
+  {:mirrored   false
+   :clock-rate :pal
+   :socket-one {:enabled true :dualsid false
+                :sid1 {:id 0 :addr 0x00 :type :mos6581} :sid2 {:id 4 :addr 0xFF :type :na}}
+   :socket-two {:enabled true :dualsid false
+                :sid1 {:id 1 :addr 0x20 :type :mos8580} :sid2 {:id 4 :addr 0xFF :type :na}}})
+
+(def ^:private flipped-config
+  (-> dual-config
+      (update-in [:socket-one :sid1] assoc :id 1 :addr 0x20)
+      (update-in [:socket-two :sid1] assoc :id 0 :addr 0x00)))
+
+(deftest hotflip-swaps-addresses
+  (testing "sends HOTFLIP_SOCKETS, takes only ids and addresses from the board"
+    (let [r (read-back-run driver/hotflip-sockets! dual-config
+                           (assoc flipped-config :clock-rate :ntsc))]
+      (is (= [0x4F] (:sent r)))
+      (is (= flipped-config (:config r)))
+      (is (true? (:dirty r)))))
+  (testing "no reply keeps the config"
+    (is (= dual-config (:config (read-back-run driver/hotflip-sockets! dual-config nil))))))
+
+(deftest hotflip-refuses-layouts-that-lose-a-sid
+  (doseq [[label cfg] [["one socket"  (assoc-in dual-config [:socket-two :enabled] false)]
+                       ["triple"      (assoc-in dual-config [:socket-one :dualsid] true)]
+                       ["mirrored"    (assoc dual-config :mirrored true)]]]
+    (testing label
+      (is (empty? (:sent (read-back-run driver/hotflip-sockets! cfg flipped-config))))
+      (is (true? (:disable (feature-button :hotflip-sockets cfg))))))
+  (is (false? (:disable (feature-button :hotflip-sockets dual-config)))))

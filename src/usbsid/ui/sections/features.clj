@@ -202,7 +202,14 @@
                        {:hover-popup hover-popup
                         :hover-text  "Flip socket 2 with socket 1, making socket 2 become socket 1 and vice versa"
                         :popup-key   [:flipped :enabled]}))
-
+           (w/c64-row "Hotflip Sockets"
+                      (w/c64-hover-button
+                       hover-popup [:flipped :hotflip]
+                       "Swap the SID addresses of both sockets at once, press again to swap back.\nNeeds two enabled sockets with the same number of SIDs, not mirrored"
+                       "FLIP" {:event/type :hotflip-sockets}
+                       {:disabled (or (< fwverint 70)
+                                      flip-mix-disable
+                                      (not (model/hotflip-ok? config)))}))
            (w/c64-row "Mixed (Quad only)"
                       (common/toggles
                        :onoff

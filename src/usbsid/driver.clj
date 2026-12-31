@@ -1387,6 +1387,42 @@
       (.USBSID_resetallregisters @drv-atom)
       (state/log! "SID registers reset."))))
 
+(defn- read-back-config
+  "Read the board config again and return it parsed, nil without a valid reply.
+   Leave the state unchanged."
+  []
+  (let [fw-line (current-fw-line)
+        result  (read-with-retry #(do-read-config fw-line) valid-config-response? 3 50)]
+    (when (valid-config-response? result)
+      (parse-config-bytes fw-line result))))
+
+(defn hotflip-sockets!
+  "Swap SID addresses of both sockets at once (HOTFLIP_SOCKETS 0x4F), firmware
+   0.7.0 and newer. The board resets SID registers and does not save. Refuse
+   a layout that would lose a SID. Read the config back and update only SID
+   ids and addresses."
+  []
+  (with-board "Hotflip sockets"
+    (fn []
+      (cond
+        (not (model/fw-supports? (current-fw-line) :flipped))
+        (state/log! "Hotflip sockets needs firmware 0.7.0 or newer")
+
+        (not (model/hotflip-ok? (:config @state/*state)))
+        (state/log! "Hotflip sockets needs two enabled sockets with the same number of SIDs, not mirrored")
+
+        :else
+        (do
+          (jv-sendconfig (bit-and (.get Config$Cfg/HOTFLIP_SOCKETS) 0xff))
+          (if-let [cfg (read-back-config)]
+            (do (doseq [socket [:socket-one :socket-two]
+                        sid    [:sid1 :sid2]
+                        k      [:id :addr]
+                        :let   [path [socket sid k]]]
+                  (state/set-config-value! path (get-in cfg path)))
+                (state/log! "Sockets flipped"))
+            (state/log! "Sockets flipped, no valid config reply to read the addresses")))))))
+
 (defn toggle-audio!
   "Toggle the audio switch between stereo and mono (TOGGLE_AUDIO 0x88), PCB
    v1.3+ only. The board switches at once without a save and ignores it while
@@ -1397,17 +1433,15 @@
     (fn []
       (if (get-in @state/*state [:config :lock-audio-sw])
         (state/log! "Audio switch is locked, not toggled")
-        (let [fw-line (current-fw-line)
-              old     (boolean (get-in @state/*state [:config :stereo-en]))]
+        (let [old (boolean (get-in @state/*state [:config :stereo-en]))]
           (jv-sendconfig (bit-and (.get Config$Cfg/TOGGLE_AUDIO) 0xff))
-          (let [result (read-with-retry #(do-read-config fw-line) valid-config-response? 3 50)]
-            (if (valid-config-response? result)
-              (let [new (boolean (:stereo-en (parse-config-bytes fw-line result)))]
-                (if (= new old)
-                  (state/log! "Audio switch toggled, Stereo Mode setting unchanged")
-                  (do (state/set-config-value! [:stereo-en] new)
-                      (state/log! (str "Audio switch toggled to " (if new "stereo" "mono"))))))
-              (state/log! "Audio switch toggled, no valid config reply to read its state"))))))))
+          (if-let [cfg (read-back-config)]
+            (let [new (boolean (:stereo-en cfg))]
+              (if (= new old)
+                (state/log! "Audio switch toggled, Stereo Mode setting unchanged")
+                (do (state/set-config-value! [:stereo-en] new)
+                    (state/log! (str "Audio switch toggled to " (if new "stereo" "mono"))))))
+            (state/log! "Audio switch toggled, no valid config reply to read its state")))))))
 
 ;; LINK_CLOCK has no constant in the Java driver enum, use its raw command byte
 (def link-clock-cmd 0x84)
