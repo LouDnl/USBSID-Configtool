@@ -950,9 +950,10 @@
 ;; first SID address of that socket.
 
 (defn- fpgasid-run!
-  "Run `plan` on the FPGASID in `socket-key` and wait. Return the result map."
-  [socket-key plan]
-  (clone-plan! :fpgasid socket-key 1 plan))
+  "Run `plan` on the FPGASID in `socket-key` and wait, with `label` as its log
+   text. Return the result map."
+  [socket-key label plan]
+  (clone-plan! :fpgasid socket-key 1 (assoc plan :label label)))
 
 (defn- fpgasid-base [socket-key]
   (get-in @state/*state [:config socket-key :sid1 :addr]))
@@ -961,7 +962,7 @@
   "Read the live registers of SID `sid`. Return `{:raw {reg byte}}` or
    `{:error text}`."
   [socket-key sid fpga-rev]
-  (let [r (fpgasid-run! socket-key
+  (let [r (fpgasid-run! socket-key (format "reading FPGASID SID %d registers" sid)
                         (fs-plan/read-plan (fpgasid-base socket-key) sid fpga-rev))]
     (if (:ok r)
       {:raw (fs-plan/raw-from-result (:by-tag r) :reg)}
@@ -975,7 +976,8 @@
   (let [fail! (fn [text]
                 (state/clone-ui-update! update socket-key dissoc :values)
                 (state/clone-ui-assoc! socket-key :msg text))
-        r     (fpgasid-run! socket-key (fs-plan/diag-plan (fpgasid-base socket-key)))
+        r     (fpgasid-run! socket-key "reading FPGASID diagnostics and stored slots"
+                            (fs-plan/diag-plan (fpgasid-base socket-key)))
         diag  (when (:ok r) (fs-plan/decode-diag (:by-tag r)))]
     (if-not diag
       (fail! (str "Read failed: " (if (:ok r) "incomplete reply" (plan-error r))))
@@ -1012,7 +1014,7 @@
                                     {:set values :old raw :fpga-rev rev})]
         (if error
           {:ok false :text (format "SID %d: %s" sid error)}
-          (let [r (fpgasid-run! socket-key plan)]
+          (let [r (fpgasid-run! socket-key (format "writing FPGASID SID %d registers" sid) plan)]
             (if-not (:ok r)
               (do (state/clone-ui-update!
                    update-in [socket-key :values :raw] dissoc sid)

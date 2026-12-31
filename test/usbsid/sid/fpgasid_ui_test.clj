@@ -102,6 +102,19 @@
   (is (= "FPGASID read." (ui :msg)))
   (is (false? (ui :busy))))
 
+(deftest read-names-every-plan
+  (setup!)
+  (let [[run] (chip-sim 10)
+        labels (atom [])]
+    (with-redefs [driver/run-clone-plan! (fn [c s n plan & more]
+                                           (swap! labels conj (:label plan))
+                                           (apply run c s n plan more))]
+      (event! :fpgasid-read))
+    (is (= ["reading FPGASID diagnostics and stored slots"
+            "reading FPGASID SID 1 registers"
+            "reading FPGASID SID 2 registers"]
+           @labels))))
+
 (deftest read-below-revision-7-skips-sid2
   (setup!)
   (let [[run calls] (chip-sim 6)]

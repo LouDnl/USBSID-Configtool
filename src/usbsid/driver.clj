@@ -2124,8 +2124,10 @@
       (do (state/log! (str "Clone plan refused: " (:message refusal)))
           refusal)
       (let [base   (get opts :base (get-in config [socket-key sid-key :addr]))
-            _      (state/log! (format "Running clone plan on socket %d SID %d (%s)"
-                                       socket sid (name chip)))
+            _      (state/log! (if-let [label (:label plan)]
+                                 (format "Socket %d: %s" socket label)
+                                 (format "Running clone plan on socket %d SID %d (%s)"
+                                         socket sid (name chip))))
             result (bus/try-run-plan! (clone-io) plan
                                       (assoc (select-keys opts [:ms-margin]) :base base))]
         (state/log! (if (:ok result)

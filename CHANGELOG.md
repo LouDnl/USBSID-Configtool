@@ -36,6 +36,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Update bundled Java driver to 1.3.4
 * Always use the latest Java driver version from deps.edn and assets/driver
 * Log the Java driver version at start
+* Name each FPGASID read and write in the log
 * Wrap long and changing texts in the GUI
 * Set Linux window class to USBSID-Configtool, panels can pin a running app
 * Publish a tagged build with failed platforms too, with the downloads that were built
