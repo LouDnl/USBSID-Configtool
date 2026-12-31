@@ -54,7 +54,10 @@
                              (not (model/rx-ring-version? (:fw-version connection))))
         inband-disable   (or (not (model/fw-supports? fw-line :inband))
                              (not (model/inband-version? (:fw-version connection))))
-        fwverint         (model/parse-fw-version (:fw-version connection))]
+        fwverint         (model/parse-fw-version (:fw-version connection))
+        hotflip-refusal  (cond
+                           (or (< fwverint 70) flip-mix-disable) "Needs firmware 0.7.0 or newer"
+                           (:mirrored config)                    "Not available while Mirrored is on")]
     {:fx/type     :v-box
      :style-class "c64-vbox"
      :spacing     8
@@ -203,13 +206,17 @@
                         :hover-text  "Flip socket 2 with socket 1, making socket 2 become socket 1 and vice versa"
                         :popup-key   [:flipped :enabled]}))
            (w/c64-row "Hotflip Sockets"
-                      (w/c64-hover-button
-                       hover-popup [:flipped :hotflip]
-                       "Swap the SID addresses of both sockets at once, press again to swap back.\nNeeds two enabled sockets with the same number of SIDs, not mirrored"
-                       "FLIP" {:event/type :hotflip-sockets}
-                       {:disabled (or (< fwverint 70)
-                                      flip-mix-disable
-                                      (not (model/hotflip-ok? config)))}))
+                      {:fx/type   :h-box
+                       :spacing   6
+                       :alignment :center-left
+                       :children
+                       (cond-> [(w/c64-hover-button
+                                 hover-popup [:flipped :hotflip]
+                                 "Swap the SID addresses of both sockets at once, press again to swap back.\nNot available while Mirrored is on"
+                                 "FLIP" {:event/type :hotflip-sockets}
+                                 {:disabled (some? hotflip-refusal)})]
+                         hotflip-refusal
+                         (conj (w/c64-label hotflip-refusal {:style-class "c64-label-dim"})))})
            (w/c64-row "Mixed (Quad only)"
                       (common/toggles
                        :onoff

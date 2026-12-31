@@ -1415,9 +1415,9 @@
 
 (defn hotflip-sockets!
   "Swap SID addresses of both sockets at once (HOTFLIP_SOCKETS 0x4F), firmware
-   0.7.0 and newer. The board resets SID registers and does not save. Refuse
-   a layout that would lose a SID. Read the config back and update only SID
-   ids and addresses."
+   0.7.0 and newer, not with mirrored sockets. The board resets SID registers
+   and does not save. Read the config back and update only SID ids and
+   addresses."
   []
   (with-board "Hotflip sockets"
     (fn []
@@ -1425,8 +1425,8 @@
         (not (model/fw-supports? (current-fw-line) :flipped))
         (state/log! "Hotflip sockets needs firmware 0.7.0 or newer")
 
-        (not (model/hotflip-ok? (:config @state/*state)))
-        (state/log! "Hotflip sockets needs two enabled sockets with the same number of SIDs, not mirrored")
+        (get-in @state/*state [:config :mirrored])
+        (state/log! "Hotflip sockets is not available while Mirrored is on")
 
         :else
         (do

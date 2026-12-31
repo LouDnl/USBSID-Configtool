@@ -81,15 +81,6 @@
   (boolean (and (get-in config [:midi-uart :enabled])
                 (= 17 (get-in config [:midi-uart :gpio])))))
 
-(defn hotflip-ok?
-  "True when both sockets are enabled with the same number of SIDs and not
-   mirrored. A flip of other layouts leaves a SID without an address."
-  [{:keys [socket-one socket-two mirrored]}]
-  (boolean (and (:enabled socket-one)
-                (:enabled socket-two)
-                (= (boolean (:dualsid socket-one)) (boolean (:dualsid socket-two)))
-                (not mirrored))))
-
 ;;; Firmware version and capabilities
 
 (defn parse-fw-triple

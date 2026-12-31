@@ -305,14 +305,16 @@
   (testing "no reply keeps the config"
     (is (= dual-config (:config (read-back-run driver/hotflip-sockets! dual-config nil))))))
 
-(deftest hotflip-refuses-layouts-that-lose-a-sid
-  (doseq [[label cfg] [["one socket"  (assoc-in dual-config [:socket-two :enabled] false)]
-                       ["triple"      (assoc-in dual-config [:socket-one :dualsid] true)]
-                       ["mirrored"    (assoc dual-config :mirrored true)]]]
+(deftest hotflip-refuses-mirrored-only
+  (doseq [[label cfg] [["one socket" (assoc-in dual-config [:socket-two :enabled] false)]
+                       ["triple"     (assoc-in dual-config [:socket-two :dualsid] true)]
+                       ["dual"       dual-config]]]
     (testing label
-      (is (empty? (:sent (read-back-run driver/hotflip-sockets! cfg flipped-config))))
-      (is (true? (:disable (feature-button :hotflip-sockets cfg))))))
-  (is (false? (:disable (feature-button :hotflip-sockets dual-config)))))
+      (is (= [0x4F] (:sent (read-back-run driver/hotflip-sockets! cfg flipped-config))))
+      (is (false? (:disable (feature-button :hotflip-sockets cfg))))))
+  (let [cfg (assoc dual-config :mirrored true)]
+    (is (empty? (:sent (read-back-run driver/hotflip-sockets! cfg flipped-config))))
+    (is (true? (:disable (feature-button :hotflip-sockets cfg))))))
 
 ;;; Mute
 
