@@ -80,8 +80,9 @@
       (w/c64-narrow-row title (w/c64-slider lo hi shown ev :disabled busy?)))))
 
 (defn- action-row
-  "Return READ, plus APPLY LIVE and REVERT when an item is writable."
-  [{:keys [items values-fn read-hover apply-hover]}
+  "Return READ, plus APPLY LIVE and REVERT when an item is writable, plus
+  DEFAULTS when an item has a default."
+  [{:keys [items values-fn read-hover apply-hover defaults-hover]}
    {:keys [chip-key socket-key entry busy? hover-popup]}]
   (let [changes (items/pending items values-fn (:staged entry) (get-in entry [:values :raw]))
         ev      (fn [t] {:event/type t :section chip-key :socket socket-key})
@@ -98,13 +99,17 @@
                      (or busy? (empty? changes)) "c64-button-primary")
              (button :revert "Drop the changes that are not applied." "REVERT"
                      (ev :clone-settings-revert)
-                     (or busy? (empty? (:staged entry))) "c64-button")))}))
+                     (or busy? (empty? (:staged entry))) "c64-button"))
+       (some (comp some? :default) items)
+       (conj (button :defaults defaults-hover "DEFAULTS" (ev :clone-settings-defaults)
+                     (or busy? (empty? (get-in entry [:values :raw]))) "c64-button")))}))
 
 (defn settings-view
   "Return a settings node of a clone shell for `ctx`, a map of the
   `:settings-view` slot. `layout` holds `:items`, `:values-fn` (register
-  image to value map), `:intro`, `:read-hover`, `:apply-hover` and
-  `:sid-title` (fn of the SID number)."
+  image to value map), `:intro`, `:read-hover`, `:apply-hover`,
+  `:defaults-hover` (with item defaults only) and `:sid-title` (fn of the
+  SID number)."
   [{:keys [items values-fn intro sid-title] :as layout}
    {:keys [chip-key socket-key entry busy?] :as ctx}]
   (let [raws (get-in entry [:values :raw])]

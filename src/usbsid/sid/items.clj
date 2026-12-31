@@ -37,7 +37,8 @@
 (ns usbsid.sid.items
   "Helpers of the clone chip setting tables. An item is a map with `:id`
   `:label` `:kind` (`:enum` `:int` `:hex` `:text`), `:labels` (enum names by
-  value), `:range` `[lo hi]` and `:ro` (never written). Pure.")
+  value), `:range` `[lo hi]`, `:default` (chip default)
+  and `:ro` (never written). Pure.")
 
 (defn item
   "Return the item of `id` in `items`, nil when unknown."
@@ -86,6 +87,15 @@
   (into {} (filter (fn [[id v]]
                      (and (writable? items id) (not= v (get values id)))))
         staged))
+
+(defn defaults
+  "Return {item-id value} of writable items with a `:default` that differs
+  from the value map `values`."
+  [items values]
+  (changed-set items
+               (into {} (keep (fn [{:keys [id default]}] (when (some? default) [id default])))
+                     items)
+               values))
 
 (defn pending
   "Return {sid {item-id value}} of `staged` values ({sid {item-id

@@ -68,6 +68,9 @@
                 :read-hover  "Read the firmware version and the profile."
                 :apply-hover (str "Write the profile with the changed settings "
                                   "to the chip RAM and read it back.")
+                :defaults-hover (str "Fill in the default volume, digiboost, panning, balance "
+                                     "and digi detect, press APPLY LIVE to write them. "
+                                     "SID types, SID 2 io line, clock and paddle settings stay.")
                 :sid-title   (constantly "CHIP PROFILE")}
                ctx)
         warns (plan/warnings image (get-in entry [:staged 1])

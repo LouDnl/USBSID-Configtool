@@ -82,8 +82,8 @@
   {:id id :label label :kind :enum :range [0 (dec (count names))]
    :labels names :idx idx :ro true})
 
-(defn- number [id label idx hi]
-  {:id id :label label :kind :int :range [0 hi] :idx idx})
+(defn- number [id label idx hi default]
+  {:id id :label label :kind :int :range [0 hi] :idx idx :default default})
 
 (defn- hex [id label idx]
   {:id id :label label :kind :hex :idx idx :ro true})
@@ -96,8 +96,8 @@
     [(text :line "Firmware line")
      (text :fw-version "Firmware version")
      (shown :sid1-type "SID 1 type" 0 sid1-names)
-     (number :sid1-digiboost "SID 1 digiboost" 1 15)
-     (number :sid1-volume "SID 1 volume" 3 14)
+     (number :sid1-digiboost "SID 1 digiboost" 1 15 12)
+     (number :sid1-volume "SID 1 volume" 3 14 14)
      (shown :sid2-type "SID 2 type" 8 (if u64? sid2-names-u64 sid2-names))]
     (if u64?
       [(text :sid2-io "SID 2 io line")]
@@ -105,14 +105,14 @@
     (when u64?
       [{:id :sid2-mode :label "SID 2 off / pseudo" :kind :enum :range [3 6]
         :labels sid2-names-u64 :idx 8 :keep-current true}])
-    [(number :sid2-digiboost "SID 2 digiboost" 9 15)
-     (number :sid2-volume "SID 2 volume" (if u64? 10 11) 14)]
+    [(number :sid2-digiboost "SID 2 digiboost" 9 15 12)
+     (number :sid2-volume "SID 2 volume" (if u64? 10 11) 14 14)]
     (when u64?
-      [(number :fm-volume "SFX/FM volume" 11 14)])
-    [(number :panning "Panning" 12 14)
-     (number :balance "Balance" 58 14)
+      [(number :fm-volume "SFX/FM volume" 11 14 14)])
+    [(number :panning "Panning" 12 14 5)
+     (number :balance "Balance" 58 14 7)
      {:id :digidetect :label "Digi detect" :kind :enum :range [0 1]
-      :labels ["Off" "On"] :idx 61}
+      :labels ["Off" "On"] :idx 61 :default 0}
      (shown :clockspeed "Clock speed" 59 ["985248" "1022727" "1023440"])
      (shown :register-read "Register read" 2 ["Off" "On"])
      (hex :trigger "Paddle trigger" 57)

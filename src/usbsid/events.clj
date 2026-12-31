@@ -1214,6 +1214,21 @@
       (when (and (some? v) (nil? (items/value-error table item v)))
         (state/clone-ui-update! assoc-in [socket :staged sid item] v)))))
 
+(defmethod handle :clone-settings-defaults [{:keys [section socket]}]
+  (let [{:keys [values]} (item-chips section)
+        raws  (get-in @state/*state [:clone-ui socket :values :raw])
+        table (chip-items section (get raws 1))
+        todo  (into {} (keep (fn [[sid image]]
+                               (when-let [d (not-empty (items/defaults table (values image)))]
+                                 [sid d])))
+                    raws)]
+    (when (seq raws)
+      (state/clone-ui-update! update socket
+                              #(-> (if (empty? todo) (dissoc % :staged) (assoc % :staged todo))
+                                   (assoc :msg (if (empty? todo)
+                                                 "Settings are at their defaults."
+                                                 "Defaults filled in, press APPLY LIVE to write them.")))))))
+
 (defmethod handle :clone-settings-revert [{:keys [socket]}]
   (state/clone-ui-update! update socket dissoc :staged))
 

@@ -2,6 +2,7 @@
   "SIDKick-pico and BackSID events and views with a stubbed driver, and the
   SIDEmu model setting"
   (:require
+   [clojure.string :as string]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [usbsid.config-model :as model]
    [usbsid.driver :as driver]
@@ -177,6 +178,30 @@
     (is (= (str "Profile applied and verified.\n" sk-plan/profile-type-text
                 "\n" sk-plan/pseudo-stereo-text)
            (ui :msg)))))
+
+(deftest skpico-defaults
+  (doseq [[u64? changed restored kept]
+          [[false {1 3, 3 9, 9 0, 11 2, 12 9, 58 1, 61 1} {1 12, 3 14, 9 12, 11 14, 12 5, 58 7, 61 0}
+            {0 1, 8 3, 10 1, 57 2, 59 1, 60 9}]
+           [true {10 2, 11 3} {10 14, 11 14} {8 5, 60 9}]]]
+    (testing (if u64? "Ultimate64 firmware" "regular firmware")
+      (setup! :skpico)
+      (let [sim (sk-sim u64? :profile (merge changed kept))
+            [run] (runner sim)
+            before (:cfg @(:chip sim))]
+        (with-redefs [driver/run-clone-plan! run]
+          (is (true? (:disable (button (view s-skpico/settings-view) "DEFAULTS"))))
+          (event! :skpico :clone-settings-read)
+          (is (false? (:disable (button (view s-skpico/settings-view) "DEFAULTS"))))
+          (event! :skpico :clone-settings-defaults)
+          (is (= before (:cfg @(:chip sim))))
+          (is (= (count restored) (count (ui :staged 1))))
+          (event! :skpico :clone-settings-apply)
+          (is (= "Profile applied and verified." (first (string/split-lines (ui :msg)))))
+          (is (every? (fn [[i v]] (= v (get-in @(:chip sim) [:cfg i]))) (merge restored kept)))
+          (event! :skpico :clone-settings-defaults)
+          (is (= "Settings are at their defaults." (ui :msg)))
+          (is (nil? (ui :staged))))))))
 
 (deftest skpico-mismatch-keeps-the-staged-values
   (setup! :skpico)
