@@ -277,6 +277,45 @@
 (defn- ini-ext-filter []
   (FileChooser$ExtensionFilter. "INI files" ^"[Ljava.lang.String;" (into-array String ["*.ini"])))
 
+(declare net-fill-form! net-run!)
+
+(defn- ensure-net!
+  "Return the network board map of state :net, read from a connected board
+   with network support when absent. Return nil without one. Blocks."
+  []
+  (let [{:keys [net connection]} @state/*state]
+    (or net
+        (when (and (= :connected (:status connection)) (model/supports? connection :net))
+          (let [m (deref (driver/read-net!))]
+            (when (map? m) m))))))
+
+(defn export-ini!
+  "Write the config of state `s` and the network settings to `file`. Return
+   a future."
+  [^java.io.File file s]
+  (future
+    (try
+      (spit file (ini-io/config->ini (:config s)
+                                     (get-in s [:connection :fw-version])
+                                     (ensure-net!)))
+      (swap! state/*state assoc-in [:connection :config-status] :exportini)
+      (state/log! (str "Config exported to " (.getName file)))
+      (catch Exception e
+        (state/log! (str "Config export failed: " (.getMessage e)))))))
+
+(defn import-network!
+  "Fill the network form with form values `values` of an INI, on top of the
+   board values. Nothing is sent before an APPLY."
+  [values]
+  (net-run!
+   (fn []
+     (if (ensure-net!)
+       (do (net-fill-form!)
+           (state/net-ui-update! update :form merge values)
+           (state/net-ui-assoc! :msg "Loaded from INI, press APPLY to send. The WiFi password is not part of an INI.")
+           (state/log! "Network settings of the INI loaded, press APPLY on the network screen to send them"))
+       (state/log! "Network settings of the INI not loaded: no board with network support connected")))))
+
 (defmethod handle :export-ini [_]
   (let [s    @state/*state
         fc   (doto (FileChooser.)
@@ -285,12 +324,7 @@
                (-> .getExtensionFilters (.add (ini-ext-filter))))
         file (.showSaveDialog fc nil)]
     (when file
-      (let [ini (ini-io/config->ini
-                 (:config s)
-                 (get-in s [:connection :fw-version]))]
-        (spit file ini)
-        (swap! state/*state assoc-in [:connection :config-status] :exportini)
-        (state/log! (str "Config exported to " (.getName file)))))))
+      (export-ini! file s))))
 
 (defmethod handle :import-ini [_]
   (let [fc   (doto (FileChooser.)
@@ -318,7 +352,12 @@
                #(-> %
                     (assoc :config new-cfg :dirty true)
                     (assoc-in [:connection :config-status] :importini)))
-        (state/log! (str "Config imported from " (.getName file)))))))
+        (state/log! (str "Config imported from " (.getName file)))
+        (when (= :connected (get-in @state/*state [:connection :status]))
+          (doseq [note (ini-io/reboot-settings-notes ini-str base-cfg)]
+            (state/log! note)))
+        (when-let [net (not-empty (ini-io/ini->network ini-str))]
+          (import-network! net))))))
 
 (defn config-changed!
   [path value]

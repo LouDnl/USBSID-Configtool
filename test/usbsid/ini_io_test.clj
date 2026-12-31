@@ -285,3 +285,50 @@
       (is (= :mos6581  (get-in cfg [:socket-one :sid1 :type])))
       (is (false?      (get-in cfg [:rgbled :enabled])))
       (is (= 0         (get-in cfg [:rgbled :brightness]))))))
+
+; MIDI, clock link and network
+
+(def ^:private net-board
+  {:ssid "home = net" :hostname "usbsid" :port 6581 :wifi true :nsd true :discovery false})
+
+(deftest c64-app-roundtrip
+  (let [cfg (assoc-in model/initial-config [:midi :emulator-app] 1)
+        out (ini-io/config->ini cfg "v1.0.0")]
+    (is (string/includes? out "c64_app = SID SYNTH"))
+    (is (= 1 (get-in (ini-io/ini->config out model/initial-config) [:midi :emulator-app])))
+    (is (= 1 (get-in (ini-io/ini->config "[MIDI]\nc64_app = Other\n" cfg) [:midi :emulator-app])))))
+
+(deftest network-roundtrip
+  (let [out (ini-io/config->ini model/initial-config "v1.0.0" net-board)]
+    (is (= {:ssid "home = net" :hostname "usbsid" :port-text "6581"
+            :wifi true :nsd true :discovery false}
+           (ini-io/ini->network out)))
+    (is (= (ini-io/ini->config (ini-io/config->ini model/initial-config "v1.0.0") model/initial-config)
+           (ini-io/ini->config out model/initial-config))))
+  (testing "no network section without a network board map"
+    (is (not (string/includes? (ini-io/config->ini model/initial-config "v1.0.0") "[Network]")))
+    (is (= {} (ini-io/ini->network "[General]\nversion = v1.0.0\n"))))
+  (testing "text that would break a line is left out"
+    (let [net (ini-io/ini->network
+               (ini-io/config->ini model/initial-config nil
+                                   (assoc net-board :ssid "a\n[General]" :hostname " x")))]
+      (is (not (contains? net :ssid)))
+      (is (not (contains? net :hostname))))))
+
+(deftest reboot-settings-are-reported-not-loaded
+  (let [board (assoc (assoc-in model/initial-config [:rgbled :sid-to-use] 1)
+                     :clock-link false
+                     :midi-uart {:supported true :enabled false :gpio 17})
+        out   (ini-io/config->ini (assoc board
+                                         :clock-link true
+                                         :midi-uart {:supported true :enabled true :gpio 26})
+                                  "v1.0.0")]
+    (is (= board (ini-io/ini->config out board)))
+    (is (= ["INI has clock link ON, not loaded: set it on the clock screen"
+            "INI has MIDI UART in ON on GPIO 26, not loaded: set it on the MIDI screen"]
+           (ini-io/reboot-settings-notes out board)))
+    (is (= [] (ini-io/reboot-settings-notes (ini-io/config->ini board "v1.0.0") board)))
+    (is (= [] (ini-io/reboot-settings-notes "[General]\n" board)))
+    (is (string/includes?
+         (second (ini-io/reboot-settings-notes out (assoc-in board [:midi-uart :supported] false)))
+         "no MIDI UART in"))))

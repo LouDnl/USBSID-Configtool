@@ -48,6 +48,10 @@
 (def ^:private sidtype-labels
   ["Unknown" "N/A" "8580" "6581" "FMOpl"])
 
+(def ^:private c64-app-labels
+  "C64 MIDI app names by emulator app id."
+  ["Cynthcart" "SID SYNTH"])
+
 
 ;;; Config map -> INI string (export)
 
@@ -74,83 +78,128 @@
   [k]
   (get-in model/clock-rate-by-key [k :value] 985248))
 
+(defn- ini-text?
+  "True when `s` survives an INI line unchanged: no control character, no
+   outer whitespace."
+  [s]
+  (and (= s (string/trim s))
+       (not-any? #(Character/isISOControl ^char %) s)))
+
+(defn- network->lines
+  "INI lines of network board map `net`, nil without one. The WiFi password
+   is never part of that map."
+  [{:keys [ssid hostname port wifi nsd discovery] :as net}]
+  (when net
+    (concat
+     ["[Network]"
+      "; Applied with APPLY on the network screen. The WiFi password is never stored here"]
+     (when (ini-text? (str ssid)) [(str "ssid = " ssid)])
+     (when (ini-text? (str hostname)) [(str "hostname = " hostname)])
+     ["; Possible options: False, True"
+      (str "wifi = " (bool->s wifi))
+      (str "nsd = " (bool->s nsd))
+      (str "discovery = " (bool->s discovery))
+      "; Network SID Device port, 1 ~ 65535"
+      (str "nsd_port = " port)
+      ""])))
+
+(defn- midi->lines
+  "INI lines of MIDI settings the board supports."
+  [{:keys [midi midi-uart]}]
+  (concat
+   ["[MIDI]"
+    (str "; Possible C64 MIDI apps: " (string/join ", " c64-app-labels))
+    (str "c64_app = " (get c64-app-labels (:emulator-app midi) (first c64-app-labels)))]
+   (when (:supported midi-uart)
+     ["; MIDI UART in, set it on the MIDI screen, a change reboots the board. Possible options: False, True"
+      (str "uart_in = " (bool->s (:enabled midi-uart)))
+      (str "uart_gpio = " (:gpio midi-uart))])
+   [""]))
+
 (defn config->ini
-  "Serialises config map to INI string compatible with cfg_usbsid.c format."
-  [cfg fw-version]
+  "Serialises config map to INI string compatible with cfg_usbsid.c format.
+   Add a network section for a network board map `net`."
+  [cfg fw-version & [net]]
   (let [s1  (:socket-one cfg)
         s2  (:socket-two cfg)
         led (:led cfg)
         rgb (:rgbled cfg)]
     (string/join
      "\n"
-     ["[General]"
-      "; Version is for reference only"
-      (str "version = " (or fw-version "v0.0.0-DEFAULT.19000101"))
-      "; Possible clockrates: 1000000, 985248, 1022727, 1023440, 1022730"
-      (str "clock_rate = " (clk->int (:clock-rate cfg)))
-      "; Possible options: False, True"
-      (str "lock_clockrate = " (bool->s (:lock-clockrate cfg)))
-      "; Possible options: False, True"
-      (str "external_clock = " (bool->s (:external-clock cfg)))
-      ""
-      "[socketOne]"
-      "; Possible options: False, True"
-      (str "enabled = " (bool->s (:enabled s1)))
-      "; Possible options: Disabled, Enabled"
-      (str "dualsid = " (dual->s (:dualsid s1)))
-      (str "; Possible chiptypes: " (string/join ", " chiptype-labels))
-      (str "chiptype = " (chip->s (:chiptype s1)))
-      (str "; Possible sidtypes: " (string/join ", " sidtype-labels))
-      (str "sid1type = " (sid->s (get-in s1 [:sid1 :type])))
-      (str "sid2type = " (sid->s (get-in s1 [:sid2 :type])))
-      ""
-      "[socketTwo]"
-      "; Possible options: False, True"
-      (str "enabled = " (bool->s (:enabled s2)))
-      "; Possible options: Disabled, Enabled"
-      (str "dualsid = " (dual->s (:dualsid s2)))
-      (str "; Possible chiptypes: " (string/join ", " chiptype-labels))
-      (str "chiptype = " (chip->s (:chiptype s2)))
-      (str "; Possible sidtypes: " (string/join ", " sidtype-labels))
-      (str "sid1type = " (sid->s (get-in s2 [:sid1 :type])))
-      (str "sid2type = " (sid->s (get-in s2 [:sid2 :type])))
-      ""
-      "[Features]"
-      "; Possible options: False, True"
-      (str "mirrored = " (bool->s (:mirrored cfg)))
-      (str "flipped  = " (bool->s (:flipped cfg)))
-      (str "mixed    = " (bool->s (:mixed cfg)))
-      "; USB RX ringbuffer, applies after save and reboot. Possible options: False, True"
-      (str "rx_ring  = " (bool->s (:rx-ring cfg)))
-      "; In-band config mode over SID registers, off by default. Possible options: False, True"
-      (str "inband   = " (bool->s (:inband cfg)))
-      ""
-      "[LED]"
-      "; Possible options: False, True"
-      (str "enabled = " (bool->s (:enabled led)))
-      "; Possible options: False, True"
-      (str "idle_breathe = " (bool->s (:idle-breathe led)))
-      ""
-      "[RGBLED]"
-      "; Possible options: False, True"
-      (str "enabled = " (bool->s (:enabled rgb)))
-      "; Possible options: False, True"
-      (str "idle_breathe = " (bool->s (:idle-breathe rgb)))
-      "; Possible brightness values 0 ~ 255"
-      (str "brightness = " (:brightness rgb))
-      "; Possible sids to use are 1, 2, 3 or 4"
-      (str "sid_to_use = " (max 1 (:sid-to-use rgb)))
-      ""
-      "[FMOPL]"
-      "; Possible options: False, True"
-      (str "enabled = " (bool->s (get-in cfg [:fmopl :enabled])))
-      ""
-      "[Audioswitch]"
-      "; Possible options: Mono, Stereo"
-      (str "set_to = " (audio->s (:stereo-en cfg)))
-      "; Possible options: False, True"
-      (str "lock_audio_switch = " (bool->s (:lock-audio-sw cfg)))
-      ""])))
+     (concat
+      ["[General]"
+       "; Version is for reference only"
+       (str "version = " (or fw-version "v0.0.0-DEFAULT.19000101"))
+       "; Possible clockrates: 1000000, 985248, 1022727, 1023440, 1022730"
+       (str "clock_rate = " (clk->int (:clock-rate cfg)))
+       "; Possible options: False, True"
+       (str "lock_clockrate = " (bool->s (:lock-clockrate cfg)))
+       "; Possible options: False, True"
+       (str "external_clock = " (bool->s (:external-clock cfg)))]
+      (when (contains? cfg :clock-link)
+        ["; Set it on the clock screen, a change reboots the board. Possible options: False, True"
+         (str "clock_link = " (bool->s (:clock-link cfg)))])
+      [""
+       "[socketOne]"
+       "; Possible options: False, True"
+       (str "enabled = " (bool->s (:enabled s1)))
+       "; Possible options: Disabled, Enabled"
+       (str "dualsid = " (dual->s (:dualsid s1)))
+       (str "; Possible chiptypes: " (string/join ", " chiptype-labels))
+       (str "chiptype = " (chip->s (:chiptype s1)))
+       (str "; Possible sidtypes: " (string/join ", " sidtype-labels))
+       (str "sid1type = " (sid->s (get-in s1 [:sid1 :type])))
+       (str "sid2type = " (sid->s (get-in s1 [:sid2 :type])))
+       ""
+       "[socketTwo]"
+       "; Possible options: False, True"
+       (str "enabled = " (bool->s (:enabled s2)))
+       "; Possible options: Disabled, Enabled"
+       (str "dualsid = " (dual->s (:dualsid s2)))
+       (str "; Possible chiptypes: " (string/join ", " chiptype-labels))
+       (str "chiptype = " (chip->s (:chiptype s2)))
+       (str "; Possible sidtypes: " (string/join ", " sidtype-labels))
+       (str "sid1type = " (sid->s (get-in s2 [:sid1 :type])))
+       (str "sid2type = " (sid->s (get-in s2 [:sid2 :type])))
+       ""
+       "[Features]"
+       "; Possible options: False, True"
+       (str "mirrored = " (bool->s (:mirrored cfg)))
+       (str "flipped  = " (bool->s (:flipped cfg)))
+       (str "mixed    = " (bool->s (:mixed cfg)))
+       "; USB RX ringbuffer, applies after save and reboot. Possible options: False, True"
+       (str "rx_ring  = " (bool->s (:rx-ring cfg)))
+       "; In-band config mode over SID registers, off by default. Possible options: False, True"
+       (str "inband   = " (bool->s (:inband cfg)))
+       ""
+       "[LED]"
+       "; Possible options: False, True"
+       (str "enabled = " (bool->s (:enabled led)))
+       "; Possible options: False, True"
+       (str "idle_breathe = " (bool->s (:idle-breathe led)))
+       ""
+       "[RGBLED]"
+       "; Possible options: False, True"
+       (str "enabled = " (bool->s (:enabled rgb)))
+       "; Possible options: False, True"
+       (str "idle_breathe = " (bool->s (:idle-breathe rgb)))
+       "; Possible brightness values 0 ~ 255"
+       (str "brightness = " (:brightness rgb))
+       "; Possible sids to use are 1, 2, 3 or 4"
+       (str "sid_to_use = " (max 1 (:sid-to-use rgb)))
+       ""
+       "[FMOPL]"
+       "; Possible options: False, True"
+       (str "enabled = " (bool->s (get-in cfg [:fmopl :enabled])))
+       ""
+       "[Audioswitch]"
+       "; Possible options: Mono, Stereo"
+       (str "set_to = " (audio->s (:stereo-en cfg)))
+       "; Possible options: False, True"
+       (str "lock_audio_switch = " (bool->s (:lock-audio-sw cfg)))
+       ""]
+      (midi->lines cfg)
+      (network->lines net)))))
 
 
 ;;; INI string -> config map (import)
@@ -192,6 +241,12 @@
   [s]
   (let [v (try (Integer/parseInt (string/trim s)) (catch Exception _ 985248))]
     (:key (first (filter (comp #{v} :value) model/clock-rates)) :pal)))
+
+(defn- s->app
+  "C64 MIDI app id of name `s`, nil when unknown."
+  [s]
+  (let [id (.indexOf ^java.util.List c64-app-labels (string/trim s))]
+    (when-not (neg? id) id)))
 
 (defn- parse-ini-lines
   [lines]
@@ -266,4 +321,44 @@
              "RGBLED" "sid_to_use")
         (upd [:fmopl :enabled]         s->bool  "FMOPL"       "enabled")
         (upd [:stereo-en]              s->audio "Audioswitch" "set_to")
-        (upd [:lock-audio-sw]          s->bool  "Audioswitch" "lock_audio_switch"))))
+        (upd [:lock-audio-sw]          s->bool  "Audioswitch" "lock_audio_switch")
+        (upd [:midi :emulator-app]
+             (fn [s] (or (s->app s) (get-in base-config [:midi :emulator-app] 0)))
+             "MIDI" "c64_app"))))
+
+(defn ini->network
+  "Network form values of an INI, only those present. The port stays text."
+  [ini-str]
+  (let [net (get-in (parse-ini-lines (string/split-lines ini-str)) [:kv "Network"])]
+    (into {}
+          (keep (fn [[k field f]] (when-let [v (get net k)] [field (f v)])))
+          [["ssid"      :ssid      identity]
+           ["hostname"  :hostname  identity]
+           ["nsd_port"  :port-text identity]
+           ["wifi"      :wifi      s->bool]
+           ["nsd"       :nsd       s->bool]
+           ["discovery" :discovery s->bool]])))
+
+(defn reboot-settings-notes
+  "Texts for INI settings that differ from board config `cfg` and are not
+   loaded because a change reboots the board: clock link and MIDI UART in."
+  [ini-str cfg]
+  (let [{:keys [kv]} (parse-ini-lines (string/split-lines ini-str))
+        link         (some-> (get-in kv ["General" "clock_link"]) s->bool)
+        uart         (some-> (get-in kv ["MIDI" "uart_in"]) s->bool)
+        gpio         (get-in kv ["MIDI" "uart_gpio"])
+        board        (:midi-uart cfg)
+        on-off       #(if % "ON" "OFF")]
+    (cond-> []
+      (and (some? link) (not= link (boolean (:clock-link cfg))))
+      (conj (str "INI has clock link " (on-off link) ", not loaded: set it on the clock screen"))
+
+      (and (some? uart)
+           (or (not= uart (boolean (:enabled board)))
+               (and uart gpio (not= gpio (str (:gpio board))))))
+      (conj (str "INI has MIDI UART in " (on-off uart)
+                 (when (and uart gpio) (str " on GPIO " gpio))
+                 ", not loaded: "
+                 (if (:supported board)
+                   "set it on the MIDI screen"
+                   "this board has no MIDI UART in"))))))

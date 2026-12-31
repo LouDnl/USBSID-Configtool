@@ -18,6 +18,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a hotflip button on the features screen that swaps the SID addresses of both sockets at once
 * Add a button on the features screen that toggles the audio switch, disabled while the audio switch is locked
 * Add USB RX ringbuffer setting
+* Add C64 MIDI app, MIDI UART in, clock link and network settings to INI files, without the WiFi password
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
 * Require a board choice with several boards attached, no board is preselected or remembered

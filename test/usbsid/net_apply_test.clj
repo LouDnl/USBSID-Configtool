@@ -39,6 +39,7 @@
    [clojure.string :as string]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [usbsid.driver :as driver]
+   [usbsid.events :as events]
    [usbsid.ini-io :as ini-io]
    [usbsid.net :as net]
    [usbsid.state :as state]))
@@ -98,7 +99,7 @@
 (defn- no-leak-everywhere []
   (is (not (leaks? (str @state/*state))) "state")
   (is (not (leaks? (string/join "\n" (:log @state/*state)))) "log")
-  (is (not (leaks? (ini-io/config->ini (:config @state/*state) "v0.9.1"))) "ini"))
+  (is (not (leaks? (ini-io/config->ini (:config @state/*state) "v0.9.1" (:net @state/*state)))) "ini"))
 
 (deftest psk-only-in-psk-frame
   (is (map? @(driver/read-net!)))
@@ -164,3 +165,26 @@
         (is (= (net/psk-frame test-psk) (second frames)))
         (is (= (net/hostname-frame "box") (nth frames 2))))))
   (no-leak-everywhere))
+
+(defn- wait-net-idle []
+  (loop [i 0]
+    (when (and (< i 300) (get-in @state/*state [:net-ui :busy]))
+      (Thread/sleep 10)
+      (recur (inc i)))))
+
+(deftest ini-network-export-and-import
+  (testing "export reads the network config when absent"
+    (swap! state/*state dissoc :net :net-ui)
+    (let [file (java.io.File/createTempFile "usbsid" ".ini")]
+      (try
+        @(events/export-ini! file @state/*state)
+        (is (= "home" (:ssid (ini-io/ini->network (slurp file)))))
+        (finally (.delete file)))))
+  (testing "import fills the form and sends nothing"
+    (swap! state/*state dissoc :net :net-ui)
+    (events/import-network! {:ssid "other" :nsd false})
+    (wait-net-idle)
+    (let [form (get-in @state/*state [:net-ui :form])]
+      (is (= ["other" false] ((juxt :ssid :nsd) form)))
+      (is (string? (:port-text form))))
+    (is (empty? @sent))))
