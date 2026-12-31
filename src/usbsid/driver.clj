@@ -1416,8 +1416,9 @@
 (defn hotflip-sockets!
   "Swap SID addresses of both sockets at once (HOTFLIP_SOCKETS 0x4F), firmware
    0.7.0 and newer, not with mirrored sockets. The board resets SID registers
-   and does not save. Read the config back and update only SID ids and
-   addresses."
+   and does not save. Read the config back and update only SID ids,
+   addresses and the flipped setting: firmware up to 0.9.0 keeps that setting
+   as it was."
   []
   (with-board "Hotflip sockets"
     (fn []
@@ -1437,6 +1438,7 @@
                         k      [:id :addr]
                         :let   [path [socket sid k]]]
                   (state/set-config-value! path (get-in cfg path)))
+                (state/set-config-value! [:flipped] (boolean (:flipped cfg)))
                 (state/log! "Sockets flipped"))
             (state/log! "Sockets flipped, no valid config reply to read the addresses")))))))
 

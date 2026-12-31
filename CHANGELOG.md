@@ -15,7 +15,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add mute and unmute buttons for all SIDs on the debug screen
 * Add a button that sets SIDKick-pico settings back to their defaults
 * Add in-band config toggle
-* Add a hotflip button on the features screen that swaps the SID addresses of both sockets at once
+* Add a hotflip button on the features screen that swaps the SID addresses of both sockets at once, in every layout except mirrored
 * Add a button on the features screen that toggles the audio switch, disabled while the audio switch is locked
 * Add USB RX ringbuffer setting
 * Add C64 MIDI app, MIDI UART in, clock link and network settings to INI files, without the WiFi password

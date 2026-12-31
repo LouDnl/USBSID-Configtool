@@ -284,6 +284,7 @@
 
 (def ^:private dual-config
   {:mirrored   false
+   :flipped    false
    :clock-rate :pal
    :socket-one {:enabled true :dualsid false
                 :sid1 {:id 0 :addr 0x00 :type :mos6581} :sid2 {:id 4 :addr 0xFF :type :na}}
@@ -293,10 +294,11 @@
 (def ^:private flipped-config
   (-> dual-config
       (update-in [:socket-one :sid1] assoc :id 1 :addr 0x20)
-      (update-in [:socket-two :sid1] assoc :id 0 :addr 0x00)))
+      (update-in [:socket-two :sid1] assoc :id 0 :addr 0x00)
+      (assoc :flipped true)))
 
 (deftest hotflip-swaps-addresses
-  (testing "sends HOTFLIP_SOCKETS, takes only ids and addresses from the board"
+  (testing "sends HOTFLIP_SOCKETS, takes only ids, addresses and flipped from the board"
     (let [r (read-back-run driver/hotflip-sockets! dual-config
                            (assoc flipped-config :clock-rate :ntsc))]
       (is (= [0x4F] (:sent r)))
