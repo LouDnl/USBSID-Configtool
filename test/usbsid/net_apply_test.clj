@@ -42,7 +42,8 @@
    [usbsid.events :as events]
    [usbsid.ini-io :as ini-io]
    [usbsid.net :as net]
-   [usbsid.state :as state]))
+   [usbsid.state :as state]
+   [usbsid.ui.dialogs :as dialogs]))
 
 (def test-psk "Zq7-test-PSK-9183")
 
@@ -188,3 +189,29 @@
       (is (= ["other" false] ((juxt :ssid :nsd) form)))
       (is (string? (:port-text form))))
     (is (empty? @sent))))
+
+(deftest loaded-ini-asks-before-writing
+  (let [old    @state/*state
+        titles (atom [])
+        writes (atom 0)
+        ask    (fn [connection accept?]
+                 (reset! titles [])
+                 (reset! writes 0)
+                 (swap! state/*state assoc :connection connection)
+                 (with-redefs [dialogs/confirm!     (fn [title _ on-ok]
+                                                      (swap! titles conj title)
+                                                      (when accept? (on-ok)))
+                               driver/write-config! (fn [] (swap! writes inc))]
+                   (events/offer-ini-write!))
+                 [(count @titles) @writes])]
+    (try
+      (testing "a write follows OK only"
+        (is (= [1 1] (ask {:status :connected :fw-line :v0_7} true)))
+        (is (= [1 0] (ask {:status :connected :fw-line :v0_7} false))))
+      (testing "no question without a board or with older or unknown firmware"
+        (is (= [0 0] (ask {:status :disconnected :fw-line :v0_7} true)))
+        (is (= [0 0] (ask {:status :connected :fw-line :legacy} true)))
+        (is (= [0 0] (ask {:status :connected :fw-line :unknown} true))))
+      (testing "the question warns about socket voltage"
+        (is (string/includes? events/ini-write-text "voltage")))
+      (finally (reset! state/*state old)))))

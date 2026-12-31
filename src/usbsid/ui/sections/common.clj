@@ -286,7 +286,7 @@
     :load-ini     (popup
                    hover-popup
                    button
-                   "LOAD INI:\nload a previously saved .ini configuration into the tool (does not write to the board)."
+                   "LOAD INI:\nload a previously saved .ini configuration into the tool. With a board on firmware 0.7.0 or newer it asks to write the loaded settings to the board."
                    {:text        "LOAD INI"
                     :on-action   {:event/type :import-ini
                                   :key        button}

@@ -326,6 +326,22 @@
     (when file
       (export-ini! file s))))
 
+(def ini-write-text
+  "Question after loading an INI with a board connected."
+  (str "Write all loaded settings to the board?\n\n"
+       "WARNING: chip and SID types of the file must match the chips in your sockets. "
+       "On PCB v1.5 and newer they select the socket voltage, a wrong voltage can damage a real SID.\n\n"
+       "Settings go to board RAM, press SAVE CFG to keep and apply them. "
+       "CANCEL leaves the board unchanged."))
+
+(defn offer-ini-write!
+  "Ask to write a loaded INI to the connected board. Firmware 0.7.0 and newer
+   only, older firmware has a WRITE CFG button."
+  []
+  (let [{:keys [status fw-line]} (:connection @state/*state)]
+    (when (and (= :connected status) (= :v0_7 fw-line))
+      (dialogs/confirm! "Write loaded settings" ini-write-text driver/write-config!))))
+
 (defmethod handle :import-ini [_]
   (let [fc   (doto (FileChooser.)
                (.setTitle "Load Configuration from INI")
@@ -357,7 +373,8 @@
           (doseq [note (ini-io/reboot-settings-notes ini-str base-cfg)]
             (state/log! note)))
         (when-let [net (not-empty (ini-io/ini->network ini-str))]
-          (import-network! net))))))
+          (import-network! net))
+        (offer-ini-write!)))))
 
 (defn config-changed!
   [path value]
