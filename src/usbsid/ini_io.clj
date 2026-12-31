@@ -87,17 +87,19 @@
 
 (defn- network->lines
   "INI lines of network board map `net`, nil without one. The WiFi password
-   is never part of that map."
-  [{:keys [ssid hostname port wifi nsd discovery] :as net}]
+   is never part of that map. A USB network build writes no WiFi keys."
+  [{:keys [ssid hostname port wifi nsd discovery usbnet-build] :as net}]
   (when net
     (concat
      ["[Network]"
-      "; Applied with APPLY on the network screen. The WiFi password is never stored here"]
-     (when (ini-text? (str ssid)) [(str "ssid = " ssid)])
+      (if usbnet-build
+        "; Applied with APPLY on the network screen"
+        "; Applied with APPLY on the network screen. The WiFi password is never stored here")]
+     (when (and (not usbnet-build) (ini-text? (str ssid))) [(str "ssid = " ssid)])
      (when (ini-text? (str hostname)) [(str "hostname = " hostname)])
-     ["; Possible options: False, True"
-      (str "wifi = " (bool->s wifi))
-      (str "nsd = " (bool->s nsd))
+     ["; Possible options: False, True"]
+     (when-not usbnet-build [(str "wifi = " (bool->s wifi))])
+     [(str "nsd = " (bool->s nsd))
       (str "discovery = " (bool->s discovery))
       "; Network SID Device port, 1 ~ 65535"
       (str "nsd_port = " port)

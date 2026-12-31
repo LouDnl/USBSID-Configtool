@@ -129,3 +129,66 @@
                                                       :net-ui {:form ui-form}}))]
       (is (not-any? #(and (map? %) (= "NSD" (:text %))) all))
       (is (some #(and (map? %) (= "BLUETOOTH" (:text %))) all)))))
+
+(def usb-conn {:status :connected :fw-version "v0.9.2" :features 0x22})
+(def usb-board {:hostname "usbsid" :port 6581 :nsd true :discovery true
+                :wifi false :bt-nsd false :usbnet true :usbnet-build true
+                :usbnet-ip-mode 2 :static-ip "" :netmask "" :gateway ""})
+(def usb-form (n/board->form usb-board))
+
+(defn- nodes
+  "All maps of a section description."
+  [connection board form]
+  (filter map? (tree-seq coll? seq (n/network-section
+                                    {:connection connection :net board
+                                     :net-ui {:form form :errors {}}}))))
+
+(defn- texts [ns*]
+  (set (keep :text ns*)))
+
+(defn- field
+  "Text field of form key `k`."
+  [ns* k]
+  (first (filter #(= {:event/type :net-edit :key k} (:on-text-changed %)) ns*)))
+
+(deftest usbnet-board-form
+  (is (= {:hostname "usbsid" :port-text "6581" :nsd true :discovery true
+          :usbnet-ip-mode 2 :static-ip "" :netmask "" :gateway ""}
+         usb-form))
+  (is (= (-> usb-form (dissoc :port-text) (assoc :port 6581))
+         (:form (n/staged->form usb-form "")))
+      "staged form keeps address keys")
+  (is (:empty? (n/apply-decision usb-board usb-form ""))))
+
+(deftest usbnet-section-blocks
+  (let [all (nodes usb-conn usb-board usb-form)
+        t   (texts all)]
+    (is (every? t ["USB NETWORK" "NSD" "Hostname" "Static IP address"]))
+    (is (not-any? t ["WIFI" "BLUETOOTH" "PSK (WiFi password)" "Signal (RSSI)"]))
+    (is (not-any? #(re-find #"WiFi|Bluetooth" %) t))
+    (is (not-any? #(= :password-field (:fx/type %)) all))
+    (is (every? t n/usbnet-warnings)))
+  (testing "wifi boards show no USB network block"
+    (let [t (texts (nodes ok-conn board ui-form))]
+      (is (t "WIFI"))
+      (is (not (t "USB NETWORK"))))))
+
+(deftest usbnet-static-fields
+  (doseq [[mode off?] [[2 true] [0 true] [1 false]]
+          k           [:static-ip :netmask :gateway]]
+    (is (= off? (:disable (field (nodes usb-conn usb-board
+                                        (assoc usb-form :usbnet-ip-mode mode))
+                                 k)))
+        (str mode " " k))))
+
+(deftest usbnet-decisions
+  (let [static (assoc usb-form :usbnet-ip-mode 1 :static-ip "192.168.7.2"
+                      :netmask "255.255.255.0")
+        d      (n/apply-decision usb-board static "")]
+    (is (true? (:confirm? d)))
+    (is (= n/address-confirm-text (:confirm-text d))))
+  (is (= #{:static-ip :netmask}
+         (set (keys (:errors (n/apply-decision usb-board (assoc usb-form :usbnet-ip-mode 1) ""))))))
+  (is (true? (n/usbnet-toggle-change? usb-board false)))
+  (is (false? (n/usbnet-toggle-change? usb-board true)))
+  (is (false? (n/usbnet-toggle-change? nil true))))

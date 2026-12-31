@@ -215,3 +215,61 @@
       (testing "the question warns about socket voltage"
         (is (string/includes? events/ini-write-text "voltage")))
       (finally (reset! state/*state old)))))
+
+(defn- usb-reply
+  "Fake reads of a USB network build, switch on."
+  [cmd]
+  (case (long cmd)
+    0x7A (reply "" 0x6A)
+    0x7F (byte-array (map unchecked-byte (concat [2] (repeat 12 0))))
+    (fake-read cmd)))
+
+(defn- usb-connection! []
+  (swap! state/*state assoc :connection
+         {:status :connected :fw-version "v0.9.2" :features 0x22}))
+
+(deftest usbnet-apply-sends-no-wifi-frames
+  (usb-connection!)
+  (with-redefs [driver/read-raw usb-reply]
+    (is (true? (:usbnet-build @(driver/read-net!))))
+    (is (true? @(driver/apply-net! {:ssid "home" :psk test-psk :wifi true
+                                    :hostname "box" :usbnet-ip-mode 1
+                                    :static-ip "192.168.7.2"
+                                    :netmask "255.255.255.0" :gateway ""})))
+    (is (= [0x73 0x7D 0x7E 0x77] (mapv first @sent))))
+  (no-leak-everywhere))
+
+(deftest usbnet-ini
+  (usb-connection!)
+  (with-redefs [driver/read-raw usb-reply]
+    (testing "export has no WiFi keys"
+      (swap! state/*state dissoc :net :net-ui)
+      (let [ini (ini-io/config->ini (:config @state/*state) "v0.9.2" @(driver/read-net!))
+            values (ini-io/ini->network ini)]
+        (is (= #{:hostname :port-text :nsd :discovery} (set (keys values))))))
+    (testing "import skips WiFi values and sends nothing"
+      (swap! state/*state dissoc :net :net-ui)
+      (events/import-network! {:ssid "other" :wifi true :nsd false})
+      (wait-net-idle)
+      (let [form (get-in @state/*state [:net-ui :form])]
+        (is (not (contains? form :ssid)))
+        (is (not (contains? form :wifi)))
+        (is (false? (:nsd form))))
+      (is (empty? @sent)))))
+
+(deftest usbnet-switch
+  (usb-connection!)
+  (let [waits (atom 0)]
+    (with-redefs [driver/read-raw usb-reply
+                  driver/reconnect-after-reboot! (fn [] (swap! waits inc))]
+      (testing "unchanged value sends nothing"
+        (is (false? @(driver/set-usbnet! true)))
+        (is (empty? @sent)))
+      (testing "changed value sends one frame and waits for board"
+        (is (true? @(driver/set-usbnet! false)))
+        (is (= [[0x8B 0]] @sent))
+        (is (= 1 @waits))))))
+
+(deftest usbnet-switch-refused-on-wifi-build
+  (is (false? @(driver/set-usbnet! true)))
+  (is (empty? @sent)))

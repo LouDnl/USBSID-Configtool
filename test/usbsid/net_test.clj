@@ -28,7 +28,7 @@
 (deftest parse-netcfg-fixture
   (is (= {:ssid "HomeNet" :hostname "usbsid-test" :port 0x1234
           :wifi true :nsd true :bt-nsd false :discovery true
-          :usbnet-ip-mode 0}
+          :usbnet-ip-mode 0 :usbnet false}
          (net/parse-netcfg (fixture)))))
 
 (deftest parse-netcfg-port-little-endian
@@ -173,3 +173,65 @@
 (deftest labels-hide-values
   (is (= "PSK sent" (net/frame-label (net/psk-frame "secret"))))
   (is (= "SSID sent" (net/frame-label (net/ssid-frame "x")))))
+
+(deftest usbnet-switch-bit
+  (is (true? (:usbnet (net/parse-netcfg (buf 61 0x40)))))
+  (is (false? (:usbnet (net/parse-netcfg (buf 61 0x3F))))))
+
+(deftest usbnet-ipcfg-parser
+  (is (= {:usbnet-ip-mode 1 :static-ip "192.168.7.2" :netmask "255.255.255.0"
+          :gateway ""}
+         (net/parse-ipcfg (byte-array (map unchecked-byte
+                                           [1 192 168 7 2 255 255 255 0 0 0 0 0])))))
+  (is (nil? (net/parse-ipcfg (byte-array 12))))
+  (is (nil? (net/parse-ipcfg nil))))
+
+(deftest usbnet-frames
+  (is (= [0x8B 1] (net/set-usbnet-frame true)))
+  (is (= [0x8B 0] (net/set-usbnet-frame false)))
+  (is (= [0x7D 2] (net/ip-mode-frame net/mode-dhcp-server)))
+  (is (thrown? clojure.lang.ExceptionInfo (net/ip-mode-frame 3)))
+  (is (= [0x7E 192 168 7 2 255 255 255 0 192 168 7 1]
+         (net/static-frame "192.168.7.2" "255.255.255.0" "192.168.7.1")))
+  (is (= [0x7E 10 0 0 2 255 0 0 0 0 0 0 0]
+         (net/static-frame "10.0.0.2" "255.0.0.0" "")
+         (net/static-frame "10.0.0.2" "255.0.0.0" "0.0.0.0")))
+  (is (thrown? clojure.lang.ExceptionInfo (net/static-frame "" "255.0.0.0" "")))
+  (is (thrown? clojure.lang.ExceptionInfo (net/static-frame "10.0.0.2" "255.0.255.0" "")))
+  (is (thrown? clojure.lang.ExceptionInfo (net/static-frame "10.0.0.2" "255.0.0.0" "x"))))
+
+(def ^:private usb-board
+  {:hostname "usbsid" :port 6581 :nsd true :discovery true :usbnet true
+   :usbnet-build true :usbnet-ip-mode 2 :static-ip "" :netmask "" :gateway ""})
+
+(def ^:private static-form
+  {:usbnet-ip-mode 1 :static-ip "192.168.7.2" :netmask "255.255.255.0" :gateway ""})
+
+(deftest plan-usbnet-address
+  (is (= [] (net/apply-plan usb-board usb-board)))
+  (testing "switching to static sends mode and address, apply last"
+    (is (= [[0x7D 1] [0x7E 192 168 7 2 255 255 255 0 0 0 0 0] net/apply-frame]
+           (net/apply-plan usb-board (merge usb-board static-form)))))
+  (testing "stored address is not sent again"
+    (let [stored (merge usb-board static-form {:usbnet-ip-mode 2})]
+      (is (= [[0x7D 1] net/apply-frame]
+             (net/apply-plan stored (assoc stored :usbnet-ip-mode 1 :gateway "0.0.0.0"))))))
+  (testing "addresses outside static mode are not sent"
+    (is (= [] (net/apply-plan usb-board (assoc usb-board :static-ip "junk")))))
+  (testing "one changed address sends a whole frame"
+    (let [board (merge usb-board static-form)]
+      (is (= [[0x7E 192 168 7 2 255 255 255 0 192 168 7 1] net/apply-frame]
+             (net/apply-plan board (assoc board :gateway "192.168.7.1")))))))
+
+(deftest usbnet-form-errors
+  (is (= {} (net/form-errors (merge usb-board static-form))))
+  (is (= {} (net/form-errors (assoc usb-board :static-ip "junk"))))
+  (is (= #{:static-ip :netmask}
+         (set (keys (net/form-errors (assoc usb-board :usbnet-ip-mode 1))))))
+  (is (= #{:gateway}
+         (set (keys (net/form-errors (merge usb-board static-form {:gateway "1.2"})))))))
+
+(deftest usbnet-labels
+  (is (= ["USB network IP mode sent" "USB network static address sent"
+          "USB network switch sent"]
+         (mapv net/frame-label [[0x7D 1] [0x7E] [0x8B 1]]))))

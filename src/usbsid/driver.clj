@@ -1592,9 +1592,23 @@
   [frame]
   (jv-sync-write (config-packet frame)))
 
+(defn- usbnet-supported?
+  []
+  (model/supports? (get @state/*state :connection) :usbnet))
+
+(defn- read-ipcfg
+  "Return address map of a USB network build (0x7F) with :usbnet-build set,
+  an empty map on another build, nil on an invalid reply."
+  []
+  (if-not (usbnet-supported?)
+    {}
+    (some-> (net/parse-ipcfg (read-raw net/cmd-usbnet-ipcfg))
+            (assoc :usbnet-build true))))
+
 (defn- do-read-net
-  "Read 0x7A, 0x70 and 0x7B, store the merged map at state :net and return
-   it. Return nil when the netcfg reply stays invalid."
+  "Read 0x7A, 0x70 and 0x7B, plus 0x7F on a USB network build, store the
+   merged map at state :net and return it. Return nil when a netcfg or address
+   reply stays invalid."
   []
   (let [reply (atom nil)
         cfg   (read-with-retry #(net/parse-netcfg
@@ -1602,13 +1616,15 @@
                                some? 3 50)]
     (when (and (nil? cfg) (nil? @reply))
       (note-request-failed!))
-    (if cfg
+    (if-let [ipcfg (when cfg (read-ipcfg))]
       (let [status (net/parse-status (read-raw net/cmd-wifi-status))
             ip     (net/parse-ip (read-raw net/cmd-wifi-read-ip))
-            m      (assoc cfg :status status :ip ip)]
+            m      (assoc (merge cfg ipcfg) :status status :ip ip)
+            usb?   (:usbnet-build m)]
         (swap! state/*state assoc :net m)
-        (state/log! (format "Network config read: WiFi %s, NSD %s, port %d"
-                            (if (:wifi cfg) "on" "off")
+        (state/log! (format "Network config read: %s %s, NSD %s, port %d"
+                            (if usb? "USB network" "WiFi")
+                            (if (if usb? (:usbnet cfg) (:wifi cfg)) "on" "off")
                             (if (:nsd cfg) "on" "off")
                             (:port cfg)))
         m)
@@ -1619,6 +1635,17 @@
   [label]
   (state/log! (str label " not supported by this board"))
   false)
+
+(defn- build-form
+  "Form without the fields this build does not take: WiFi ones without :wifi,
+  USB network ones without :usbnet."
+  [form]
+  (let [connection (get @state/*state :connection)]
+    (cond-> form
+      (not (model/supports? connection :wifi))
+      (dissoc :ssid :psk :wifi :bt-nsd)
+      (not (model/supports? connection :usbnet))
+      (dissoc :usbnet-ip-mode :static-ip :netmask :gateway))))
 
 (defn read-net!
   "Read the network config, WiFi status and IP into state :net (READ_NETCFG,
@@ -1639,7 +1666,8 @@
     (fn []
       (if-not (net-supported?)
         (net-refused "Apply network")
-        (let [errors (net/form-errors form)]
+        (let [form   (build-form form)
+              errors (net/form-errors form)]
           (if (seq errors)
             (do (state/log! (str "Apply network refused: invalid "
                                  (string/join ", " (map name (keys errors)))))
@@ -1679,7 +1707,7 @@
   [enabled]
   (with-board "Bluetooth NSD"
     (fn []
-      (if-not (net-supported?)
+      (if-not (model/supports? (get @state/*state :connection) :bt-nsd)
         (net-refused "Bluetooth NSD")
         (let [frame (net/bt-nsd-frame enabled)]
           (send-frame! frame)
@@ -1687,6 +1715,28 @@
           (Thread/sleep 150)
           (do-read-net)
           true)))))
+
+(defn set-usbnet!
+  "Switch USB network on or off (SET_USBNET). Firmware saves and reboots on a
+  changed value: send only a changed one, then wait for board to return.
+  Return a future of true when sent."
+  [enabled]
+  (with-board "USB network"
+    (fn []
+      (if-not (usbnet-supported?)
+        (net-refused "USB network")
+        (if-let [board (or (:net @state/*state) (do-read-net))]
+          (if (= (boolean enabled) (:usbnet board))
+            (do (state/log! "USB network: no change") false)
+            (let [frame (net/set-usbnet-frame enabled)]
+              (send-frame! frame)
+              (state/log! (net/frame-label frame))
+              (state/log! "USB network changed, board saves and reboots (USB will disconnect)")
+              (Thread/sleep 100)
+              (reconnect-after-reboot!)
+              true))
+          (do (state/log! "USB network refused: network config not read")
+              false))))))
 
 (defn reset-mcu!
   "Send reboot command to USBSID-Pico"

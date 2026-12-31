@@ -142,8 +142,10 @@
   [0 9 0])
 
 (def feature-bits
-  "US_FEATURES reply bits, from usbsid_protocol.h. Bit 1 (0x02) is unused."
+  "US_FEATURES reply bits, from usbsid_protocol.h. :net marks a WiFi and
+  Bluetooth build, :usbnet a USB network build."
   {:rp2350    0x01
+   :usbnet    0x02
    :rgbvu     0x04
    :piouart   0x08
    :net       0x10
@@ -177,7 +179,9 @@
        :ccmap          fresh?
        :clone          (fw-newer-than? fw clone-fw-floor)
        :c64-app        (and fresh? (:emulator feats))
-       :net            (and v08? (:net feats))
+       :net            (or (and v08? (:net feats))
+                           (and fresh? (:usbnet feats)))
+       :usbnet         (and fresh? (:usbnet feats))
        :wifi           (and v08? (:net feats))
        :nsd            (and v08? (:nsd feats))
        :bt-nsd         (and v08? (:net feats))

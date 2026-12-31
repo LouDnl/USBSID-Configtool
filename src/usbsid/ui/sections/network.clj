@@ -34,7 +34,7 @@
 ;; that of the covered work.
 
 (ns usbsid.ui.sections.network
-  "NETWORK section: WiFi, NSD, discovery, Bluetooth NSD and status"
+  "NETWORK section: WiFi or USB network, NSD, discovery, Bluetooth NSD and status"
   (:require
    [clojure.string :as string]
    [usbsid.config-model :as model]
@@ -43,6 +43,10 @@
 
 
 ;;; Pure helpers
+
+(def ^:private address-keys
+  "Form keys of the USB network address settings."
+  [:usbnet-ip-mode :static-ip :netmask :gateway])
 
 (defn nav-visible?
   "True when the NETWORK nav item is shown: a board reports network
@@ -76,14 +80,18 @@
 
 (defn board->form
   "Staged form map for a board map from `usbsid.net/parse-netcfg`. The PSK
-   is never part of it. Its port is kept as text for the text field."
+   is never part of it. Its port is kept as text for the text field. A USB
+   network build (:usbnet-build) gets address fields instead of WiFi ones."
   [board]
-  {:ssid      (:ssid board)
-   :hostname  (:hostname board)
-   :port-text (some-> (:port board) str)
-   :wifi      (boolean (:wifi board))
-   :nsd       (boolean (:nsd board))
-   :discovery (boolean (:discovery board))})
+  (let [shared {:hostname  (:hostname board)
+                :port-text (some-> (:port board) str)
+                :nsd       (boolean (:nsd board))
+                :discovery (boolean (:discovery board))}]
+    (if (:usbnet-build board)
+      (merge shared (select-keys board address-keys))
+      (assoc shared
+             :ssid (:ssid board)
+             :wifi (boolean (:wifi board))))))
 
 (defn parse-port
   "Port number for a text, nil unless the text is 1 to 9 digits."
@@ -99,7 +107,8 @@
   (let [port   (parse-port (:port-text ui-form))
         port-e (when (and (some? (:port-text ui-form)) (nil? port))
                  {:port "port must be a number"})
-        form   (cond-> (select-keys ui-form [:ssid :hostname :wifi :nsd :discovery])
+        form   (cond-> (select-keys ui-form (into [:ssid :hostname :wifi :nsd :discovery]
+                                                  address-keys))
                  (some? port)                 (assoc :port port)
                  (not (string/blank? psk))    (assoc :psk psk))]
     {:form   form
@@ -112,26 +121,58 @@
                              (first %))
                  plan)))
 
-(defn apply-decision
-  "Decide an APPLY from board map, staged UI form and PSK text.
-   Return {:errors m} for invalid input, else {:labels v :confirm? b
-   :empty? b}. Labels hold no values. The plan itself is not returned."
-  [board ui-form psk]
-  (let [{:keys [form errors]} (staged->form ui-form psk)]
-    (if (seq errors)
-      {:errors errors}
-      (let [plan (net/apply-plan board form)]
-        {:labels   (mapv net/frame-label plan)
-         :confirm? (wifi-change? plan)
-         :empty?   (empty? plan)}))))
+(defn address-change?
+  "True when a plan holds a USB network address frame."
+  [plan]
+  (boolean (some #(contains? #{net/cmd-usbnet-ip-mode net/cmd-usbnet-static}
+                             (first %))
+                 plan)))
 
 (def apply-confirm-text
   (str "The change touches the WiFi settings.\n"
        "The board may drop its WiFi link and reconnect.\n"
        "Apply the changes?"))
 
+(def address-confirm-text
+  (str "This changes the USB network address.\n"
+       "Players connected over the network are disconnected.\n"
+       "Apply the changes?"))
+
+(defn apply-decision
+  "Decide an APPLY from board map, staged UI form and PSK text.
+   Return {:errors m} for invalid input, else {:labels v :confirm? b
+   :confirm-text s :empty? b}. Labels hold no values, plan itself is not
+   returned."
+  [board ui-form psk]
+  (let [{:keys [form errors]} (staged->form ui-form psk)]
+    (if (seq errors)
+      {:errors errors}
+      (let [plan (net/apply-plan board form)]
+        {:labels       (mapv net/frame-label plan)
+         :confirm?     (or (wifi-change? plan) (address-change? plan))
+         :confirm-text (cond
+                         (wifi-change? plan)    apply-confirm-text
+                         (address-change? plan) address-confirm-text)
+         :empty?       (empty? plan)}))))
+
 (def forget-confirm-text
   "Forget the stored WiFi credentials and network settings on the board?")
+
+(def usbnet-forget-confirm-text
+  (str "Reset hostname, NSD and USB network address settings of the board to "
+       "defaults? USB network on/off is kept."))
+
+(defn usbnet-toggle-change?
+  "True when switch position `on?` differs from board map `board`."
+  [board on?]
+  (and (some? board) (not= (boolean on?) (boolean (:usbnet board)))))
+
+(defn usbnet-confirm-text
+  "Confirm text for switching USB network on or off."
+  [on?]
+  (str "Switch USB network " (if on? "on" "off") "?\n"
+       "Board saves its network settings and reboots at once.\n"
+       "Edits you have not applied are lost."))
 
 (def wifi-note
   "Disabling WiFi takes effect after a reboot.")
@@ -206,6 +247,62 @@
   "Switch NSD over Bluetooth on or off. Applied and saved at once.")
 
 
+;;; USB network texts
+
+(def usbnet-intro-text
+  (str "USB network and NSD settings of a board. They are kept in their "
+       "own flash area, separate from main config: SAVE CFG, WRITE CFG and "
+       "INI files do not cover them. STATUS (link, NSD session, IP) "
+       "updates only when you press READ."))
+
+(def usbnet-desc
+  (str "A network connection over USB cable (CDC-NCM): players reach the "
+       "board by IP address. Switching it on or off saves and reboots."))
+
+(def usbnet-warnings
+  "Warnings of USB NETWORK block, one label each."
+  ["Every board uses 192.168.65.1 in DHCP server mode: enable USB network on one board per computer."
+   "192.168.65.0/24 may clash with Docker Desktop."
+   "Flashing firmware with another build date switches USB network off."])
+
+(def ip-mode-descs
+  "Description per USB network IP mode."
+  {net/mode-dhcp-server "Board is 192.168.65.1 and hands an address to this computer only. Do not bridge USB network into a LAN."
+   net/mode-static      "Board uses addresses below. Needs host routing, proxy ARP or a bridge."
+   net/mode-dhcp-client "Board asks a LAN for an address. Needs a host bridge from USB network to that LAN."})
+
+(def usbnet-nsd-desc
+  (str "NSD (Network SID Device) lets players send SID data to this board "
+       "over USB network. Discovery announces it on that "
+       "network for players to find."))
+
+(def usbnet-actions-desc
+  (str "READ, APPLY and FORGET act on USB network and NSD settings below. "
+       "On/off switch acts by itself."))
+
+(def usbnet-read-hover
+  (str "READ NETWORK:\nread stored USB network and NSD settings, link status "
+       "and IP address from the board into fields below. Also refreshes "
+       "STATUS values: STATUS updates only on READ. "
+       "Discards edits you have not applied."))
+
+(def usbnet-apply-hover
+  (str "APPLY NETWORK:\nsend edited address, hostname and NSD fields to "
+       "board, save them to its flash and apply them. Only changed fields "
+       "are sent. Needs a READ first."))
+
+(def usbnet-forget-hover
+  (str "FORGET NETWORK:\nreset hostname, NSD and USB network address "
+       "settings of the board to defaults and save them to flash. On/off "
+       "switch is kept. Asks to confirm first."))
+
+(def usbnet-toggle-hover
+  "Switch USB network on or off. Board saves and reboots at once.")
+
+(def ip-mode-hover
+  "How board gets its address on USB network. Takes effect on APPLY.")
+
+
 ;;; Section
 
 (defn- text-row
@@ -255,24 +352,60 @@
                   {:style-class ["c64-warning-text" "c64-text-wrap"]})]}))
 
 (defn- status-rows
-  "STATUS block: one row per value."
-  [board]
+  "STATUS block: one row per value, no signal row without `rssi?`."
+  [board rssi?]
   (let [st (:status board)
         ip (:ip board)
         yn (fn [v t f] (case v true t false f "n/a"))]
     (if-not board
       [(w/c64-label "Not read yet. Press READ." {:dim true})]
-      [(w/c64-form-row "Link" (w/c64-label (yn (:link-up st) "up" "down")))
-       (w/c64-form-row "NSD session"
-                       (w/c64-label (yn (:session-active st) "active" "idle")))
-       (w/c64-form-row "Signal (RSSI)"
-                       (w/c64-label (if (some? (:rssi st))
-                                      (str (:rssi st) " dBm")
-                                      "n/a")))
-       (w/c64-form-row "IP address"
-                       (w/c64-label (or (:ip ip)
-                                        (some-> (:state ip) name)
-                                        "n/a")))])))
+      (filterv
+       some?
+       [(w/c64-form-row "Link" (w/c64-label (yn (:link-up st) "up" "down")))
+        (w/c64-form-row "NSD session"
+                        (w/c64-label (yn (:session-active st) "active" "idle")))
+        (when rssi?
+          (w/c64-form-row "Signal (RSSI)"
+                          (w/c64-label (if (some? (:rssi st))
+                                         (str (:rssi st) " dBm")
+                                         "n/a"))))
+        (w/c64-form-row "IP address"
+                        (w/c64-label (or (:ip ip)
+                                         (some-> (:state ip) name)
+                                         "n/a")))]))))
+
+(defn- usbnet-rows
+  "USB NETWORK block: switch, hostname, IP mode and static addresses."
+  [{:keys [hover-popup net form errors off?]}]
+  (let [mode    (:usbnet-ip-mode form)
+        static? (= net/mode-static mode)
+        fixed?  (or off? (not static?))]
+    (-> [(w/c64-separator)
+         (w/c64-header "USB NETWORK")
+         (w/c64-desc usbnet-desc)]
+        (into (map #(w/c64-label % {:style-class ["c64-warning-text" "c64-text-wrap"]}))
+              usbnet-warnings)
+        (into
+         [(w/c64-form-row
+           "USB network enabled"
+           (w/c64-hover hover-popup [:net :usbnet] usbnet-toggle-hover
+                        (w/c64-toggle (boolean (:usbnet net))
+                                      {:event/type :net-usbnet-toggle}
+                                      :disabled (or off? (nil? net)))))
+          (text-row "Hostname" :hostname (:hostname form) off? errors
+                    {:pref-column-count 18})
+          (w/c64-form-row
+           "IP mode"
+           (w/c64-hover hover-popup [:net :usbnet-ip-mode] ip-mode-hover
+                        (w/c64-combo net/ip-modes mode {:event/type :net-ip-mode}
+                                     :disabled (or off? (nil? form)))))
+          (w/c64-desc (get ip-mode-descs mode ""))
+          (text-row "Static IP address" :static-ip (:static-ip form) fixed? errors
+                    {:pref-column-count 16})
+          (text-row "Netmask" :netmask (:netmask form) fixed? errors
+                    {:pref-column-count 16})
+          (text-row "Gateway (optional)" :gateway (:gateway form) fixed? errors
+                    {:pref-column-count 16})]))))
 
 (defn network-section
   "Network controls from a connection, staged :net-ui map and
@@ -285,7 +418,8 @@
         errors (:errors net-ui)
         wifi?  (model/supports? connection :wifi)
         nsd?   (model/supports? connection :nsd)
-        bt?    (model/supports? connection :bt-nsd)]
+        bt?    (model/supports? connection :bt-nsd)
+        usb?   (model/supports? connection :usbnet)]
     {:fx/type     :v-box
      :style-class "c64-vbox"
      :spacing     8
@@ -293,7 +427,7 @@
      :children
      (cond->
       [(w/c64-header "NETWORK")
-       (w/c64-desc intro-text)]
+       (w/c64-desc (if usb? usbnet-intro-text intro-text))]
        reason
        (conj (w/c64-label (reason-text reason) {:style-class ["c64-warning-text" "c64-text-wrap"]}))
        (not reason)
@@ -301,26 +435,32 @@
         (cond->
          (into
           [(w/c64-separator)
-           (w/c64-header "WIFI AND NSD SETTINGS")
-           (w/c64-desc actions-desc)
+           (w/c64-header (if usb? "USB NETWORK AND NSD SETTINGS" "WIFI AND NSD SETTINGS"))
+           (w/c64-desc (if usb? usbnet-actions-desc actions-desc))
            {:fx/type     :h-box
             :style-class "c64-hbox"
             :spacing     6
             :children
-            [(w/c64-hover-button hover-popup [:net :read] read-hover
+            [(w/c64-hover-button hover-popup [:net :read]
+                                 (if usb? usbnet-read-hover read-hover)
                                  "READ" {:event/type :net-read}
                                  {:disabled off?})
-             (w/c64-hover-button hover-popup [:net :apply] apply-hover
+             (w/c64-hover-button hover-popup [:net :apply]
+                                 (if usb? usbnet-apply-hover apply-hover)
                                  "APPLY" {:event/type :net-apply}
                                  {:disabled (or off? (nil? form))})
-             (w/c64-hover-button hover-popup [:net :forget] forget-hover
+             (w/c64-hover-button hover-popup [:net :forget]
+                                 (if usb? usbnet-forget-hover forget-hover)
                                  "FORGET" {:event/type :net-forget}
                                  {:disabled off?
                                   :style-class "c64-button-danger"})]}
            (w/c64-label (or (:msg net-ui) "") {:style-class ["c64-label-dim" "c64-text-wrap"]})
            (w/c64-separator)
            (w/c64-header "STATUS")]
-          (status-rows net))
+          (status-rows net (not usb?)))
+          usb?
+          (into (usbnet-rows {:hover-popup hover-popup :net net :form form
+                              :errors errors :off? off?}))
           wifi?
           (into
            [(w/c64-separator)
@@ -339,7 +479,7 @@
           (into
            [(w/c64-separator)
             (w/c64-header "NSD")
-            (w/c64-desc nsd-desc)
+            (w/c64-desc (if usb? usbnet-nsd-desc nsd-desc))
             (toggle-row hover-popup "NSD enabled" :nsd (:nsd form) off?
                         nsd-toggle-hover)
             (text-row "NSD port" :port-text (:port-text form) off? errors

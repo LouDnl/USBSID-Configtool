@@ -44,6 +44,7 @@
    [usbsid.ini-io :as ini-io]
    [usbsid.midi.patchio :as patchio]
    [usbsid.midi.session :as midi-session]
+   [usbsid.net :as net]
    [usbsid.sid.armsid-plan :as arm-plan]
    [usbsid.sid.backsid-plan :as bs-plan]
    [usbsid.sid.fpgasid-plan :as fs-plan]
@@ -304,15 +305,22 @@
         (state/log! (str "Config export failed: " (.getMessage e)))))))
 
 (defn import-network!
-  "Fill the network form with form values `values` of an INI, on top of the
-   board values. Nothing is sent before an APPLY."
+  "Fill network form with form values `values` of an INI, on top of board
+   values. Skip WiFi values on a USB network build. Nothing is sent
+   before an APPLY."
   [values]
   (net-run!
    (fn []
-     (if (ensure-net!)
-       (do (net-fill-form!)
-           (state/net-ui-update! update :form merge values)
-           (state/net-ui-assoc! :msg "Loaded from INI, press APPLY to send. The WiFi password is not part of an INI.")
+     (if-let [board (ensure-net!)]
+       (let [usb?  (boolean (:usbnet-build board))
+             kept  (cond-> values usb? (dissoc :ssid :wifi))]
+         (net-fill-form!)
+         (state/net-ui-update! update :form merge kept)
+         (when (not= kept values)
+           (state/log! "INI WiFi settings skipped: USB network build"))
+         (state/net-ui-assoc! :msg (if usb?
+                                     "Loaded from INI, press APPLY to send."
+                                     "Loaded from INI, press APPLY to send. The WiFi password is not part of an INI."))
            (state/log! "Network settings of the INI loaded, press APPLY on the network screen to send them"))
        (state/log! "Network settings of the INI not loaded: no board with network support connected")))))
 
@@ -652,6 +660,29 @@
   (let [on? (.isSelected ^javafx.scene.control.ToggleButton (.getSource ^java.util.EventObject event))]
     (net-run! (fn [] (deref (driver/set-bt-nsd! on?))))))
 
+(defmethod handle :net-ip-mode [{:keys [fx/event]}]
+  (when-let [mode (some #(when (= event (:label %)) (:key %)) net/ip-modes)]
+    (state/net-ui-update! (fn [m] (-> m
+                                      (assoc-in [:form :usbnet-ip-mode] mode)
+                                      (update :errors dissoc :static-ip :netmask :gateway))))))
+
+(defmethod handle :net-usbnet-toggle [{:keys [fx/event]}]
+  (let [button ^javafx.scene.control.ToggleButton (.getSource ^java.util.EventObject event)
+        on?    (.isSelected button)
+        board  (:net @state/*state)]
+    ; keep board position until board reports a change
+    (.setSelected button (boolean (:usbnet board)))
+    (when (s-net/usbnet-toggle-change? board on?)
+      (dialogs/confirm!
+       "USB network" (s-net/usbnet-confirm-text on?)
+       (fn []
+         (net-run!
+          (fn []
+            (state/net-ui-assoc!
+             :msg (if (true? (deref (driver/set-usbnet! on?)))
+                    "USB network switched, board reboots. Press READ after it returns."
+                    "Nothing changed, see the log.")))))))))
+
 (defmethod handle :net-read [_]
   (net-run!
    (fn []
@@ -680,7 +711,7 @@
       (state/net-ui-assoc! :msg "Press READ first.")
 
       :else
-      (let [{:keys [errors confirm?] none? :empty?} (s-net/apply-decision board uif psk)
+      (let [{:keys [errors confirm? confirm-text] none? :empty?} (s-net/apply-decision board uif psk)
             go (fn []
                  (clear-psk! field)
                  (net-apply-staged! (:form (s-net/staged->form uif psk))))]
@@ -688,14 +719,16 @@
           (seq errors) (state/net-ui-assoc! :errors errors :msg "Fix the marked fields.")
           none?        (state/net-ui-assoc! :errors {} :msg "No changes.")
           confirm?     (do (state/net-ui-assoc! :errors {} :msg nil)
-                           (dialogs/confirm! "Apply network" s-net/apply-confirm-text go))
+                           (dialogs/confirm! "Apply network" confirm-text go))
           :else        (do (state/net-ui-assoc! :errors {} :msg nil)
                            (go)))))))
 
 (defmethod handle :net-forget [{:keys [fx/event]}]
   (let [field (psk-field event)]
     (dialogs/confirm!
-     "Forget network" s-net/forget-confirm-text
+     "Forget network" (if (model/supports? (:connection @state/*state) :usbnet)
+                        s-net/usbnet-forget-confirm-text
+                        s-net/forget-confirm-text)
      (fn []
        (clear-psk! field)
        (net-run!

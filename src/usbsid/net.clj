@@ -56,6 +56,22 @@
 (def cmd-read-netcfg    0x7A)
 (def cmd-wifi-read-ip   0x7B)
 (def cmd-discovery      0x7C)
+(def cmd-usbnet-ip-mode 0x7D)
+(def cmd-usbnet-static  0x7E)
+(def cmd-usbnet-ipcfg   0x7F)
+(def cmd-set-usbnet     0x8B)
+
+;;; USB network IP modes
+
+(def mode-dhcp-client 0)
+(def mode-static      1)
+(def mode-dhcp-server 2)
+
+(def ip-modes
+  "USB network IP mode choices in display order."
+  [{:key mode-dhcp-server :label "DHCP server (default)"}
+   {:key mode-static      :label "Static"}
+   {:key mode-dhcp-client :label "DHCP client"}])
 
 ;;; Limits in bytes on the wire
 
@@ -98,7 +114,8 @@
 
 (defn parse-netcfg
   "Parse a READ_NETCFG reply into a map, or nil when the reply is invalid.
-   Keys: :ssid :hostname :port :wifi :nsd :bt-nsd :discovery :usbnet-ip-mode.
+   Keys: :ssid :hostname :port :wifi :nsd :bt-nsd :discovery :usbnet-ip-mode
+   :usbnet.
    Port is little-endian on the read side. The PSK is never returned."
   [^bytes b]
   (when (valid-netcfg? b)
@@ -110,7 +127,8 @@
        :nsd             (pos? (bit-and flags 0x02))
        :bt-nsd          (pos? (bit-and flags 0x04))
        :discovery       (pos? (bit-and flags 0x08))
-       :usbnet-ip-mode  (bit-and (bit-shift-right flags 4) 0x03)})))
+       :usbnet-ip-mode  (bit-and (bit-shift-right flags 4) 0x03)
+       :usbnet          (pos? (bit-and flags 0x40))})))
 
 (defn parse-status
   "Parse a WIFI_STATUS reply {link_up, session_active, rssi_valid, rssi}.
@@ -141,6 +159,22 @@
        :state (get ip-states code :invalid)
        :ip    (when (= code 3)
                 (string/join "." (map #(u8 b %) (range 1 5))))})))
+
+(defn- dotted
+  "Dotted string of 4 bytes from index `from`, empty string for 0.0.0.0."
+  [^bytes b from]
+  (let [octets (map #(u8 b %) (range from (+ from 4)))]
+    (if (every? zero? octets) "" (string/join "." octets))))
+
+(defn parse-ipcfg
+  "Parse a USBNET_READ_IPCFG reply {mode, ip, netmask, gateway}. Return nil on
+   a short reply. Unset addresses are empty strings."
+  [^bytes b]
+  (when (and b (>= (alength b) 13))
+    {:usbnet-ip-mode (u8 b 0)
+     :static-ip      (dotted b 1)
+     :netmask        (dotted b 5)
+     :gateway        (dotted b 9)}))
 
 ;;; IPv4
 
@@ -198,6 +232,51 @@
     (throw (ex-info "port out of range 1-65535" {:field :port})))
   [cmd-nsd-port (bit-and (bit-shift-right port 8) 0xff) (bit-and port 0xff)])
 
+(defn set-usbnet-frame [on] (flag-frame cmd-set-usbnet on))
+
+(defn ip-mode-frame
+  "Frame [0x7D mode]. Throw ex-info on an unknown mode."
+  [mode]
+  (when-not (#{mode-dhcp-client mode-static mode-dhcp-server} mode)
+    (throw (ex-info "unknown IP mode" {:field :usbnet-ip-mode})))
+  [cmd-usbnet-ip-mode mode])
+
+(defn- host-octets
+  "Octets of a static IP address. Throw ex-info when unusable."
+  [s]
+  (or (parse-ipv4 (string/trim (str s)))
+      (throw (ex-info "enter an IPv4 address" {:field :static-ip}))))
+
+(defn- netmask-octets
+  "Octets of a netmask. Throw ex-info unless its one bits are contiguous."
+  [s]
+  (let [octets   (parse-ipv4 (string/trim (str s)))
+        inverted (when octets
+                   (bit-and (bit-not (reduce #(+ (* 256 %1) %2) 0 octets))
+                            0xFFFFFFFF))]
+    (if (and inverted (zero? (bit-and inverted (inc inverted))))
+      octets
+      (throw (ex-info "enter a netmask such as 255.255.255.0" {:field :netmask})))))
+
+(defn- gateway-octets
+  "Octets of a gateway, zeros for a blank one. Throw ex-info when malformed."
+  [s]
+  (let [text (string/trim (str s))]
+    (cond
+      (contains? #{"" "0.0.0.0"} text) [0 0 0 0]
+      :else (or (parse-ipv4 text)
+                (throw (ex-info "enter an IPv4 address or leave empty"
+                                {:field :gateway}))))))
+
+(defn static-frame
+  "Frame [0x7E ip netmask gateway] of dotted strings, 12 address bytes. A
+   blank gateway means none. Throw ex-info on an invalid address."
+  [ip netmask gateway]
+  (vec (concat [cmd-usbnet-static]
+               (host-octets ip)
+               (netmask-octets netmask)
+               (gateway-octets gateway))))
+
 (def apply-frame  [cmd-apply 0])
 (def forget-frame [cmd-forget 0])
 
@@ -214,13 +293,32 @@
                   [(when (some? (:ssid form)) (chk :ssid #(ssid-frame (:ssid form))))
                    (when (not (string/blank? (:psk form))) (chk :psk #(psk-frame (:psk form))))
                    (when (some? (:hostname form)) (chk :hostname #(hostname-frame (:hostname form))))
-                   (when (some? (:port form)) (chk :port #(port-frame (:port form))))]))))
+                   (when (some? (:port form)) (chk :port #(port-frame (:port form))))
+                   ; static addresses count in static mode only
+                   (when (= mode-static (:usbnet-ip-mode form))
+                     (chk :static-ip #(host-octets (:static-ip form))))
+                   (when (= mode-static (:usbnet-ip-mode form))
+                     (chk :netmask #(netmask-octets (:netmask form))))
+                   (when (= mode-static (:usbnet-ip-mode form))
+                     (chk :gateway #(gateway-octets (:gateway form))))]))))
 
 (defn- changed?
   "True when form has a non-nil value for k that differs from board."
   [form board k]
   (and (some? (get form k))
        (not= (get form k) (get board k))))
+
+(defn- static-changed?
+  "True when form holds static mode and an address frame differing from board."
+  [form board]
+  (let [frame (fn [m] (try (static-frame (:static-ip m) (:netmask m) (:gateway m))
+                           (catch clojure.lang.ExceptionInfo _ nil)))]
+    (and (= mode-static (:usbnet-ip-mode form))
+         (not= (frame form) (frame board)))))
+
+(defn- static-frame-of
+  [{:keys [static-ip netmask gateway]}]
+  (static-frame static-ip netmask gateway))
 
 (defn apply-plan
   "Ordered frames that bring board to form. Changed fields only, a PSK
@@ -236,6 +334,9 @@
                  (changed? form board :nsd)       (conj (nsd-enable-frame (:nsd form)))
                  (changed? form board :discovery) (conj (discovery-frame (:discovery form)))
                  (changed? form board :port)      (conj (port-frame (:port form)))
+                 (changed? form board :usbnet-ip-mode)
+                 (conj (ip-mode-frame (:usbnet-ip-mode form)))
+                 (static-changed? form board)     (conj (static-frame-of form))
                  (changed? form board :bt-nsd)    (conj (bt-nsd-frame (:bt-nsd form))))]
     (if (empty? frames) [] (conj frames apply-frame))))
 
@@ -253,4 +354,7 @@
     0x78 "Network forget sent"
     0x79 "Bluetooth NSD sent"
     0x7C "Discovery sent"
+    0x7D "USB network IP mode sent"
+    0x7E "USB network static address sent"
+    0x8B "USB network switch sent"
     "Network command sent"))

@@ -176,17 +176,17 @@
       nil      false false)))
 
 (deftest feature-bit-decode
-  (testing "every bit maps to its key, bit 1 is ignored"
+  (testing "every bit maps to its key"
     (are [b k] (= #{k} (set (keep (fn [[kk v]] (when v kk)) (model/decode-features b))))
       0x01 :rp2350
+      0x02 :usbnet
       0x04 :rgbvu
       0x08 :piouart
       0x10 :net
       0x20 :nsd
       0x40 :sidstream
       0x80 :emulator)
-    (is (every? false? (vals (model/decode-features 0x02))))
-    (is (every? true?  (vals (model/decode-features 0xFD))))
+    (is (every? true?  (vals (model/decode-features 0xFF))))
     (is (nil? (model/decode-features nil)))))
 
 (deftest supports-capabilities
@@ -194,7 +194,7 @@
         all-bits 0xFD]
     (testing "legacy and unknown versions support nothing"
       (doseq [k [:features-byte :midi-state :sysex :sid-patch-dump :ccmap
-                 :clone :c64-app :net :wifi :nsd :bt-nsd]]
+                 :clone :c64-app :net :usbnet :wifi :nsd :bt-nsd]]
         (is (false? (model/supports? (c "0.7.7" all-bits) k)) (str k))
         (is (false? (model/supports? (c nil all-bits) k)) (str k))
         (is (false? (model/supports? (c "garbage" all-bits) k)) (str k))
@@ -225,6 +225,16 @@
       (is (false? (model/supports? (c "0.8.0" 0x20) :wifi)))
       (is (false? (model/supports? (c "0.8.0" 0x20) :bt-nsd)))
       (is (false? (model/supports? (c "0.8.0" nil) :net))))
+    (testing "USB network build: net and usbnet, no wifi or bt-nsd"
+      (let [usb (c "0.9.2" 0x22)]
+        (is (true?  (model/supports? usb :net)))
+        (is (true?  (model/supports? usb :usbnet)))
+        (is (true?  (model/supports? usb :nsd)))
+        (is (false? (model/supports? usb :wifi)))
+        (is (false? (model/supports? usb :bt-nsd))))
+      (is (false? (model/supports? (c "0.9.2" 0x30) :usbnet)))
+      (is (false? (model/supports? (c "0.9.0" 0x22) :usbnet)))
+      (is (false? (model/supports? (c "0.9.0" 0x22) :net))))
     (testing "unknown key is unsupported"
       (is (false? (model/supports? (c "1.0.0" all-bits) :bogus))))))
 

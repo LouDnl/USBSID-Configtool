@@ -9,6 +9,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add TESID chip type and a TESID view with SID type and chip sync, for chips without readback
 * Add ARMSID and ARM2SID filter settings, show the ARM2SID emulation mode and address map read only
 * Add PDsid and BackSID views with read only settings
+* Add USB network settings to the NETWORK screen for USB network firmware: on/off switch, IP mode and static address
 * Add MIDI UART in control on the MIDI screen
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
