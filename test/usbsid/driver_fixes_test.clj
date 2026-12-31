@@ -124,6 +124,8 @@
    ["Reset SIDs"           driver/reset-sids!                    false]
    ["Reset SID registers"  driver/reset-sid-registers!           false]
    ["Toggle audio switch"  driver/toggle-audio!                  false]
+   ["Mute SIDs"            #(driver/mute-sids! true)             false]
+   ["Unmute SIDs"          #(driver/mute-sids! false)            false]
    ["Hotflip sockets"      driver/hotflip-sockets!               false]
    ["Clock link"           #(driver/set-clock-link! true)        false]
    ["MIDI UART in"         #(driver/set-midi-uart! true 17)      false]
@@ -311,3 +313,18 @@
       (is (empty? (:sent (read-back-run driver/hotflip-sockets! cfg flipped-config))))
       (is (true? (:disable (feature-button :hotflip-sockets cfg))))))
   (is (false? (:disable (feature-button :hotflip-sockets dual-config)))))
+
+;;; Mute
+
+(deftest mute-sends-command-with-hold-argument
+  (let [sent (atom [])
+        orig @state/*state]
+    (try
+      (with-redefs [driver/connected?    (fn [] true)
+                    driver/jv-sync-write (fn [p] (swap! sent conj (ub p)))]
+        (deref (driver/mute-sids! true) 5000 ::timeout)
+        (deref (driver/mute-sids! false) 5000 ::timeout))
+      (is (= [[0xCC 1 0] [0xCD 1 0]] @sent))
+      (finally (reset! state/*state orig))))
+  (require 'usbsid.events)
+  (is (contains? (methods @(resolve 'usbsid.events/handle)) :mute-sids)))

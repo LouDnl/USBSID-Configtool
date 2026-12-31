@@ -241,6 +241,9 @@
 (defmethod handle :reset-sid-registers [_]
   (driver/reset-sid-registers!))
 
+(defmethod handle :mute-sids [{:keys [value]}]
+  (driver/mute-sids! value))
+
 (defmethod handle :hotflip-sockets [_]
   (driver/hotflip-sockets!))
 

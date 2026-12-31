@@ -123,4 +123,18 @@
            :text        "SYNC PIOS"
            :on-action   {:event/type :sync-pios}
            :disable     (not connected?)
+           :style-class "c64-button"}]}
+        {:fx/type     :h-box
+         :style-class "c64-hbox"
+         :spacing     6
+         :children
+         [{:fx/type     :button
+           :text        "MUTE SIDS"
+           :on-action   {:event/type :mute-sids :value true}
+           :disable     (not connected?)
+           :style-class "c64-button"}
+          {:fx/type     :button
+           :text        "UNMUTE SIDS"
+           :on-action   {:event/type :mute-sids :value false}
+           :disable     (not connected?)
            :style-class "c64-button"}]}]}]}]})

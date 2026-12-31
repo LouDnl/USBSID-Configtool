@@ -12,6 +12,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add MIDI UART in control on the MIDI screen
 * Add a test tone panel on the SID tests screen: one second of pulse, sawtooth, triangle or noise on a chosen SID
 * Add clock link, FMOpl SID selector and SID register reset, fix FMOpl write
+* Add mute and unmute buttons for all SIDs on the debug screen
 * Add a button that sets SIDKick-pico settings back to their defaults
 * Add in-band config toggle
 * Add a hotflip button on the features screen that swaps the SID addresses of both sockets at once

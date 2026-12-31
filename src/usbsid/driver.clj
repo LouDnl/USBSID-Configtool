@@ -1387,6 +1387,23 @@
       (.USBSID_resetallregisters @drv-atom)
       (state/log! "SID registers reset."))))
 
+(defn- command-packet
+  "Return packet bytes of a board command: header byte for `cmd`, argument,
+   zero."
+  [cmd arg]
+  (byte-array [(unchecked-byte (bit-or (bit-shift-left (long (.get Cmd/COMMAND)) 6) (long cmd)))
+               (unchecked-byte arg)
+               (byte 0)]))
+
+(defn mute-sids!
+  "Mute (MUTE 0x0C) or unmute (UNMUTE 0x0D) all SIDs. Argument 1 keeps volume
+   writes at 0 until an unmute, which restores the volume. Not saved."
+  [mute?]
+  (with-board (if mute? "Mute SIDs" "Unmute SIDs")
+    (fn []
+      (jv-sync-write (command-packet (if mute? (.get Cmd/MUTE) (.get Cmd/UNMUTE)) 1))
+      (state/log! (if mute? "SIDs muted" "SIDs unmuted")))))
+
 (defn- read-back-config
   "Read the board config again and return it parsed, nil without a valid reply.
    Leave the state unchanged."
