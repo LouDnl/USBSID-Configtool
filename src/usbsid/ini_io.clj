@@ -185,8 +185,8 @@
        (str "idle_breathe = " (bool->s (:idle-breathe rgb)))
        "; Possible brightness values 0 ~ 255"
        (str "brightness = " (:brightness rgb))
-       "; Possible sids to use are 1, 2, 3 or 4"
-       (str "sid_to_use = " (max 1 (:sid-to-use rgb)))
+       "; Possible sids to use are 1, 2, 3 or 4, -1 is off"
+       (str "sid_to_use = " (:sid-to-use rgb))
        ""
        "[FMOPL]"
        "; Possible options: False, True"

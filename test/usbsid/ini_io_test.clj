@@ -126,6 +126,12 @@
     (is (string/includes? out "brightness = 200"))
     (is (string/includes? out "sid_to_use = 3"))))
 
+(deftest rgbled-sid-off-roundtrip
+  (let [board (assoc-in model/initial-config [:rgbled :sid-to-use] 1)
+        out   (ini-io/config->ini (assoc-in board [:rgbled :sid-to-use] -1) nil)]
+    (is (string/includes? out "sid_to_use = -1"))
+    (is (= -1 (get-in (ini-io/ini->config out board) [:rgbled :sid-to-use])))))
+
 (deftest export-audioswitch
   (let [cfg (assoc model/initial-config :stereo-en true :lock-audio-sw false)
         out (ini-io/config->ini cfg nil)]
