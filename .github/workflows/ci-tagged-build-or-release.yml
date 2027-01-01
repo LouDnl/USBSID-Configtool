@@ -291,6 +291,35 @@ jobs:
           name: package-${{ matrix.platform }}
           path: staging/*
 
+  # 3b. Manual as PDF. Artifact name matches package-*, the release jobs collect it
+  manual:
+    name: Build manual
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [ci]
+    runs-on: ubuntu-latest
+    steps:
+      # Manual source lives in the firmware repository
+      - name: Checkout USBSID-Pico
+        uses: actions/checkout@v5
+        with:
+          repository: LouDnl/USBSID-Pico
+          ref: dev
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y ruby-asciidoctor-pdf
+
+      - name: Make the PDF
+        run: bash doc/make-pdf.sh manual USBSID-Configtool-manual
+
+      - name: Upload manual
+        uses: actions/upload-artifact@v6
+        with:
+          name: package-manual
+          path: manual/USBSID-Configtool-manual.pdf
+          if-no-files-found: error
+
   # 4a. Delete unfinished draft prereleases, and prereleases older than 30 days (but keep at least 10)
   cleanup_previous_builds:
     name: Cleanup Previous Builds
@@ -373,7 +402,7 @@ jobs:
   prerelease:
     name: Publish Pre-release
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/d') && needs.ci.result == 'success' }}
-    needs: [ci, package]
+    needs: [ci, package, manual]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -402,7 +431,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: Tagged build ${{ github.ref_name }}
-          body: ${{ needs.package.result == 'success' && 'All platform packages were built.' || 'One or more platform packages failed to build and are missing.' }}
+          body: ${{ needs.package.result != 'success' && 'One or more platform packages failed to build and are missing.' || needs.manual.result != 'success' && 'All platform packages were built, the manual is missing.' || 'All platform packages were built.' }}
           generate_release_notes: false
           prerelease: true
           files: dist/*
@@ -411,7 +440,7 @@ jobs:
   release:
     name: Publish Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci, package]
+    needs: [ci, package, manual]
     runs-on: ubuntu-latest
     permissions:
       contents: write

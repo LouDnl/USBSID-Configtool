@@ -357,12 +357,41 @@ jobs:
           name: package-${{ matrix.platform }}
           path: staging/*
 
+  # 3b. Manual as PDF. Artifact name matches package-*, the release jobs collect it
+  manual:
+    name: Build manual
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [ci]
+    runs-on: ubuntu-latest
+    steps:
+      # Manual source lives in the firmware repository
+      - name: Checkout USBSID-Pico
+        uses: actions/checkout@v4
+        with:
+          repository: usbsid/USBSID-Pico
+          ref: dev
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y ruby-asciidoctor-pdf
+
+      - name: Make the PDF
+        run: bash doc/make-pdf.sh manual USBSID-Configtool-manual
+
+      - name: Upload manual
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-manual
+          path: manual/USBSID-Configtool-manual.pdf
+          if-no-files-found: error
+
   # 4a. Delete unfinished draft prereleases, and prereleases older than 30 days (but keep at least 10)
   cleanup_previous_builds:
     name: Cleanup Previous Builds
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/d') && needs.ci.result == 'success' }}
     runs-on: ubuntu-latest
-    needs: [ci, package]
+    needs: [ci, package, manual]
     steps:
       # Same policy as the GitHub workflow, through Gitea's API: drafts left by
       # failed builds go; of all prereleases, the 10 newest stay, older ones go
@@ -408,7 +437,7 @@ jobs:
   prerelease:
     name: Publish Pre-release
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/d') && needs.ci.result == 'success' }}
-    needs: [ci, package]
+    needs: [ci, package, manual]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -436,11 +465,14 @@ jobs:
       - name: Write release text
         env:
           PACKAGE_RESULT: ${{ needs.package.result }}
+          MANUAL_RESULT: ${{ needs.manual.result }}
         run: |
-          if [ "$PACKAGE_RESULT" = "success" ]; then
-            echo "All platform packages were built." > release_notes.md
-          else
+          if [ "$PACKAGE_RESULT" != "success" ]; then
             echo "One or more platform packages failed to build and are missing." > release_notes.md
+          elif [ "$MANUAL_RESULT" != "success" ]; then
+            echo "All platform packages were built, the manual is missing." > release_notes.md
+          else
+            echo "All platform packages were built." > release_notes.md
           fi
 
       - name: Create Pre-release
@@ -488,7 +520,7 @@ jobs:
   release:
     name: Publish Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ci, package]
+    needs: [ci, package, manual]
     runs-on: ubuntu-latest
     permissions:
       contents: write

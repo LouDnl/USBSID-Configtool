@@ -23,6 +23,7 @@ Please refer to the [releases page](https://github.com/LouDnl/USBSID-Configtool/
 * Add a question after `LOAD INI` to write all loaded settings to the connected board, firmware 0.7.0 and newer
 * Add TESID filter mode and alternate waveform settings, write only and sent again after a type change on the TESID view
 * Add a repair control for ARMSID and ARM2SID filter values stored out of range, and list only SID/1 and SID/2 on pin connection socket
+* Add a PDF of the manual to release downloads
 * Require a board choice with several boards attached, no board is preselected or remembered
 * Reconnect to the same board after a lost link, save and reboot, MCU reset or clock link change
 * Send network SSID, password and hostname complete, read the detect reply so later reads stay in step
